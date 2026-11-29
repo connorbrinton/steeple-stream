@@ -87,6 +87,30 @@ test("automatically recalls and saves each preset after it settles", async () =>
   );
 });
 
+test("uses an alternate waypoint when a second recall would start at the original position", async () => {
+  const clock = fakeClock();
+  const positions = { a: coordinates(50), b: coordinates(200), c: coordinates(500) };
+  let current = positions.b;
+  const recalled = [];
+  const batch = new PresetCaptureBatch({
+    plan: async () => ({
+      presets: [preset("a"), preset("b"), preset("c")],
+      readPosition: async () => current,
+    }),
+    recall: async (id) => {
+      recalled.push(id);
+      current = positions[id];
+    },
+    capture: async () => {},
+    clock: clock.now,
+    sleep: clock.sleep,
+  });
+  await batch.start();
+  const status = await untilDone(batch);
+  assert.equal(status.stage, "completed", status.error);
+  assert.deepEqual(recalled, ["a", "b", "c", "b", "c", "a", "c"]);
+});
+
 test("does not overwrite a preset whose second settled reading disagrees", async () => {
   const clock = fakeClock();
   let current = coordinates(0);

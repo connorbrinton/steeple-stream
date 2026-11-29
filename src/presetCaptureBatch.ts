@@ -186,10 +186,33 @@ export class PresetCaptureBatch {
         interrupted(signal);
         const preset = queue.shift()!;
         this.status.current = { id: preset.id, name: preset.name };
-        const before = await readPosition();
+        let before = await readPosition();
         const first = observations.get(preset.id);
-        if (first && closeEnough(before, first.before, stableTolerance))
-          throw new Error(`Cannot verify "${preset.name}" from a distinct starting position.`);
+        if (first && closeEnough(before, first.before, stableTolerance)) {
+          const alternate = [...observations].find(
+            ([id, observation]) =>
+              id !== preset.id &&
+              !closeEnough(observation.position, first.before, stableTolerance) &&
+              !closeEnough(observation.position, first.position, stableTolerance),
+          );
+          if (!alternate)
+            throw new Error(`Cannot verify "${preset.name}" from a distinct starting position.`);
+
+          interrupted(signal);
+          await this.options.recall(alternate[0], actor);
+          interrupted(signal);
+          const waypoint = await waitForPresetToSettle(readPosition, before, signal, this.options);
+          before = waypoint.position;
+          if (
+            !waypoint.moved ||
+            !closeEnough(before, alternate[1].position, stableTolerance) ||
+            closeEnough(before, first.before, stableTolerance) ||
+            closeEnough(before, first.position, stableTolerance)
+          )
+            throw new Error(
+              `Could not establish a distinct starting position for "${preset.name}".`,
+            );
+        }
         interrupted(signal);
         await this.options.recall(preset.id, actor);
         interrupted(signal);
