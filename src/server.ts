@@ -11,6 +11,7 @@ import { IngestManager } from "./ingestManager.js";
 import { RtmpsForwarding } from "./rtmpsForwarding.js";
 import { PtzController } from "./ptzController.js";
 import { rl500PresetMatchTolerance, runSynchronizedMove } from "./smoothPtz.js";
+import { recordZoomCruiseTrial } from "./zoomCruise.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
 import { ManualPtz, cameraVelocity } from "./manualPtz.js";
@@ -54,6 +55,18 @@ const ptzController = new PtzController({
       target,
       signal,
       zoomBraking,
+      zoomCruise: {
+        profile: (direction) => store.getZoomCruise(host, direction),
+        record: (direction, speed) => {
+          try {
+            const profile = recordZoomCruiseTrial(store.getZoomCruise(host, direction), speed);
+            store.saveZoomCruise(host, direction, profile);
+            logMotion("ptz-zoom-cruise", { direction, speed, profile });
+          } catch (error) {
+            console.warn("Could not persist PTZ zoom learning", error);
+          }
+        },
+      },
       sampleMs: 80,
       // RL500 fit from timestamped NDI/VISCA traces. The pan and tilt caps
       // retain headroom above the highest speeds observed in the training set.

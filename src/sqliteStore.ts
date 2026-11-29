@@ -12,6 +12,7 @@ import type {
   Unit,
 } from "./domain.js";
 import { migrateState } from "./store.js";
+import { initialZoomCruise, type ZoomCruiseProfile } from "./zoomCruise.js";
 
 export class SqliteStore {
   declare filePath: string;
@@ -176,6 +177,35 @@ export class SqliteStore {
         COMMIT;
       `);
     }
+    if (version < 4) {
+      this.db.exec(`
+        BEGIN;
+        CREATE TABLE ptz_zoom_cruise (
+          camera TEXT NOT NULL,
+          direction INTEGER NOT NULL CHECK(direction IN (-1, 1)),
+          profile TEXT NOT NULL,
+          PRIMARY KEY(camera, direction)
+        );
+        PRAGMA user_version=4;
+        COMMIT;
+      `);
+    }
+  }
+
+  getZoomCruise(camera: string, direction: number): ZoomCruiseProfile {
+    const row = this.db
+      .prepare("SELECT profile FROM ptz_zoom_cruise WHERE camera=? AND direction=?")
+      .get(camera, direction);
+    return row ? (JSON.parse(String(row.profile)) as ZoomCruiseProfile) : initialZoomCruise;
+  }
+
+  saveZoomCruise(camera: string, direction: number, profile: ZoomCruiseProfile) {
+    this.db
+      .prepare(`
+      INSERT INTO ptz_zoom_cruise(camera, direction, profile) VALUES (?, ?, ?)
+      ON CONFLICT(camera, direction) DO UPDATE SET profile=excluded.profile
+    `)
+      .run(camera, direction, JSON.stringify(profile));
   }
 
   importLegacyState() {

@@ -112,7 +112,7 @@ test("units, schedules and occurrence cancellations persist", async () => {
   assert.deepEqual(store.listScheduleExceptions(), [
     { scheduleId: schedule.id, localDate: "2026-10-18", action: "cancel" },
   ]);
-  assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, 3);
+  assert.equal(store.db.prepare("PRAGMA user_version").get().user_version, 4);
 });
 
 test("managed people and unit assignments persist", async () => {

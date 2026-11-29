@@ -1,4 +1,9 @@
 import type { PtzPosition } from "./domain.js";
+import {
+  canExploreZoomCruise,
+  nextZoomCruiseCommand,
+  type ZoomCruiseProfile,
+} from "./zoomCruise.js";
 
 export interface PtzVelocity {
   pan: number;
@@ -28,6 +33,10 @@ export interface SmoothMotionOptions {
   zoomPolarity?: number;
   zoomBraking?: Map<number, number>;
   axisModel?: Record<keyof PtzPosition, AxisModel>;
+  zoomCruise?: {
+    profile(direction: number): ZoomCruiseProfile;
+    record(direction: number, speed: number | null): void;
+  };
 }
 
 const axes = ["pan", "tilt", "zoom"] as const;
@@ -87,6 +96,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
     zoomPolarity = 1,
     zoomBraking,
     axisModel,
+    zoomCruise,
   } = options;
   const start = await readPosition();
   const startedAt = performance.now();
@@ -100,6 +110,15 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
   let previousAt = startedAt;
   let zoomSpeed = 0;
   let zoomDirection = Math.sign(target.zoom - start.zoom);
+  const cruiseDirection = zoomDirection;
+  const cruiseProfile = axisModel && zoomCruise?.profile(cruiseDirection);
+  const promotedCruise = cruiseProfile && cruiseProfile.command > 0.54 ? cruiseProfile : null;
+  const trialCommand = cruiseProfile ? nextZoomCruiseCommand(cruiseProfile) : null;
+  let trialAt: number | null = null;
+  let trialSample: { at: number; position: number } | null = null;
+  let trialSpeed: number | null = null;
+  let trialEnded = false;
+  let completed = false;
   let brake: { position: number; speed: number; at: number } | null = null;
   let correction = false;
   let correctionStartedAt = 0;
@@ -108,7 +127,13 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
   const duration = axisModel
     ? Math.max(
         0.5,
-        ...axes.map((axis) => Math.abs(target[axis] - start[axis]) / axisModel[axis].speedLimit),
+        ...axes.map(
+          (axis) =>
+            Math.abs(target[axis] - start[axis]) /
+            (axis === "zoom" && promotedCruise
+              ? Math.max(promotedCruise.speed, axisModel[axis].speedLimit)
+              : axisModel[axis].speedLimit),
+        ),
       )
     : 0;
   try {
@@ -129,7 +154,12 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
           if (Math.abs(remaining) <= tolerance[axis] || Math.abs(travel) <= tolerance[axis])
             continue;
           const direction = Math.sign(remaining);
-          const rate = direction > 0 ? model.positiveRate : model.negativeRate;
+          const rate =
+            axis === "zoom" && promotedCruise
+              ? promotedCruise.speed / promotedCruise.command
+              : direction > 0
+                ? model.positiveRate
+                : model.negativeRate;
           const ramp = clamp(elapsed / 350, 0.2, 1);
           const approachSeconds =
             model.delaySeconds + model.lagSeconds + (axis === "zoom" ? 0.33 : 0.18);
@@ -138,7 +168,13 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
             Math.abs(remaining) / approachSeconds,
           );
           velocity[axis] =
-            direction * polarity[axis] * clamp(model.deadZone + desiredSpeed / rate, 0.015, 0.88);
+            direction *
+            polarity[axis] *
+            clamp(
+              model.deadZone + desiredSpeed / rate,
+              0.015,
+              axis === "zoom" && promotedCruise ? promotedCruise.command : 0.88,
+            );
         }
       }
       const dt = Math.max((sampledAt - previousAt) / 1000, 0.001);
@@ -173,6 +209,28 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
       else if (correction)
         velocity.zoom = zoomDirection * zoomPolarity * (axisModel ? 0.025 : 0.07);
       else if (velocity.zoom * zoomPolarity * zoomDirection < 0) velocity.zoom = 0;
+      if (trialCommand !== null && !trialEnded && !brake && !correction) {
+        const baselineCommand = cruiseProfile ? cruiseProfile.command : 0.54;
+        const eligible =
+          Math.abs(target.zoom - start.zoom) >= 10000 &&
+          Math.abs(velocity.zoom) >= baselineCommand * 0.92 &&
+          canExploreZoomCruise(remainingZoom, zoomSpeed * cruiseDirection, dt, coastSeconds);
+        if (eligible) {
+          trialAt ??= sampledAt;
+          const heldMs = sampledAt - trialAt;
+          if (heldMs >= 1000 && trialSample) {
+            trialSpeed =
+              ((now.zoom - trialSample.position) * cruiseDirection * 1000) /
+              (sampledAt - trialSample.at);
+            trialEnded = true;
+          } else {
+            if (heldMs >= 400) trialSample ??= { at: sampledAt, position: now.zoom };
+            velocity.zoom = trialCommand * zoomPolarity * cruiseDirection;
+          }
+        } else if (trialAt !== null) {
+          trialEnded = true;
+        }
+      }
       if (
         brake &&
         (["pan", "tilt"] as const).every(
@@ -192,7 +250,10 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
             zoomBraking.set(zoomDirection, 0.75 * coastSeconds + 0.25 * observed);
           }
           const zoomTolerance = axisModel ? rl500PresetMatchTolerance.zoom : tolerance.zoom;
-          if (Math.abs(target.zoom - now.zoom) <= zoomTolerance) return;
+          if (Math.abs(target.zoom - now.zoom) <= zoomTolerance) {
+            completed = true;
+            return;
+          }
           if (correction)
             throw new Error(`Camera settled at zoom ${now.zoom}; target was ${target.zoom}.`);
           correction = true;
@@ -221,5 +282,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
   } finally {
     // Always release motion, including transport failure, interruption, and timeout.
     await stop();
+    if (trialSpeed !== null && !signal.aborted)
+      zoomCruise?.record(cruiseDirection, completed && !correction ? trialSpeed : null);
   }
 }
