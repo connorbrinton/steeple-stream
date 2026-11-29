@@ -18,6 +18,7 @@ export interface SmoothMotionOptions {
   tiltPolarity?: number;
   zoomPolarity?: number;
   zoomBraking?: Map<number, number>;
+  axisRates?: PtzPosition;
 }
 
 const axes = ["pan", "tilt", "zoom"] as const;
@@ -72,6 +73,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
     tiltPolarity = 1,
     zoomPolarity = 1,
     zoomBraking,
+    axisRates,
   } = options;
   const start = await readPosition();
   const startedAt = performance.now();
@@ -90,6 +92,12 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
   let correctionStartedAt = 0;
   let settledAnchor: PtzPosition | null = null;
   let settledSince = 0;
+  const duration = axisRates
+    ? Math.max(
+        0.5,
+        ...axes.map((axis) => Math.abs(target[axis] - start[axis]) / axisRates[axis] / 0.88),
+      )
+    : 0;
   try {
     while (true) {
       if (signal.aborted) throw new Error("Smooth camera movement was interrupted");
@@ -100,6 +108,20 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
       if (elapsed > timeoutMs)
         throw new Error("Smooth camera movement exceeded its safety timeout");
       const velocity = synchronizedVelocity(start, now, target, polarity);
+      if (axisRates) {
+        for (const axis of axes) {
+          const remaining = target[axis] - now[axis];
+          const travel = target[axis] - start[axis];
+          if (Math.abs(remaining) <= tolerance[axis] || Math.abs(travel) <= tolerance[axis])
+            continue;
+          const cruise = Math.abs(travel) / axisRates[axis] / duration;
+          const eased = Math.min(
+            cruise * clamp(elapsed / 400, 0.2, 1),
+            Math.abs(remaining) / axisRates[axis] / 0.32,
+          );
+          velocity[axis] = Math.sign(remaining) * polarity[axis] * clamp(eased, 0.06, 0.88);
+        }
+      }
       const dt = Math.max((sampledAt - previousAt) / 1000, 0.001);
       zoomSpeed = 0.5 * zoomSpeed + 0.5 * ((now.zoom - last.zoom) / dt);
       previousAt = sampledAt;
