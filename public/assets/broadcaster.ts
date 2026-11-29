@@ -285,7 +285,7 @@ function renderPtzControls(state) {
 async function recallPreset(button, presetId) {
   const request = ++latestRecall;
   const smooth = smoothPresetRecall.checked;
-  pendingSmoothRecall = null;
+  pendingSmoothRecall?.finish(null);
   for (const other of ptzControls.querySelectorAll("button")) {
     other.classList.remove("preset-pending", "preset-recent");
     other.removeAttribute("aria-busy");
@@ -297,6 +297,7 @@ async function recallPreset(button, presetId) {
     const operationId = crypto.randomUUID();
     const finish = (error: string | null) => {
       clearTimeout(timer);
+      clearTimeout(statusTimer);
       if (pendingSmoothRecall?.operationId !== operationId) return;
       pendingSmoothRecall = null;
       if (request !== latestRecall || !ptzControls.contains(button)) return;
@@ -305,11 +306,30 @@ async function recallPreset(button, presetId) {
       renderCurrentPreset();
       if (error) alert(error);
     };
+    let statusTimer: ReturnType<typeof setTimeout>;
+    const checkResult = async () => {
+      try {
+        const response = await fetch(`/api/ptz/recall/${operationId}`, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(2500),
+        });
+        if (response.status === 200) {
+          const { error } = await response.json();
+          finish(error);
+        }
+      } catch {
+        // A transient status request failure can recover on the next check.
+      } finally {
+        if (pendingSmoothRecall?.operationId === operationId)
+          statusTimer = setTimeout(() => void checkResult(), 2500);
+      }
+    };
     const timer = setTimeout(
       () => finish("Camera recall result was not received. Check the preview before retrying."),
       65000,
     );
     pendingSmoothRecall = { operationId, finish };
+    statusTimer = setTimeout(() => void checkResult(), 6500);
     try {
       await post("/api/ptz/recall", { presetId, mode: "smooth", operationId }, "POST", false, true);
     } catch {
