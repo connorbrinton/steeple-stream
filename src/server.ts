@@ -117,6 +117,51 @@ const rateLimiter = new AppRateLimiter();
 const obsEndpoints = new ObsEndpointManager({ store, service, coordinator, host: config.obsHost });
 let latestBackendHealth: MediaBackendHealth | null = null;
 let probeRunning = false;
+let currentCameraPreset: string | null = null;
+let positionPollRunning = false;
+let presetRecallsRunning = 0;
+let presetRecallGeneration = 0;
+setInterval(() => {
+  if (positionPollRunning || presetRecallsRunning) return;
+  const generation = presetRecallGeneration;
+  positionPollRunning = true;
+  void pollCurrentCameraPreset()
+    .then((presetId) => {
+      if (generation === presetRecallGeneration) currentCameraPreset = presetId;
+    })
+    .catch(() => {
+      currentCameraPreset = null;
+    })
+    .finally(() => {
+      positionPollRunning = false;
+    });
+}, 2000).unref();
+
+async function pollCurrentCameraPreset() {
+  if (presetCaptureBatch.active || probeRunning) return null;
+  const state = await store.read();
+  if (!state.ptz.presets.some(({ position }) => position)) return null;
+  let presetId: string | null = null;
+  try {
+    const host = configuredCameraHost(state.cameraControlSource || state.source);
+    const options = { port: config.ptz.ndiFeedbackPort };
+    const first = await readViscaPosition(host, options);
+    const second = await readViscaPosition(host, options);
+    if (first.pan === second.pan && first.tilt === second.tilt && first.zoom === second.zoom) {
+      const matches = state.ptz.presets.filter(
+        ({ position }) =>
+          position &&
+          Math.abs(position.pan - second.pan) <= 12 &&
+          Math.abs(position.tilt - second.tilt) <= 12 &&
+          Math.abs(position.zoom - second.zoom) <= 20,
+      );
+      if (matches.length === 1) presetId = matches[0]!.id;
+    }
+  } catch {
+    // Feedback can be unavailable on cameras without VISCA support.
+  }
+  return presetId;
+}
 let lastProbeAt = 0;
 
 const server = http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -619,27 +664,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   if (method === "GET" && url.pathname === "/api/ptz/current-preset") {
     auth.authorize(req, "operator");
-    const state = await store.read();
-    let presetId: string | null = null;
-    try {
-      const host = configuredCameraHost(state.cameraControlSource || state.source);
-      const options = { port: config.ptz.ndiFeedbackPort };
-      const first = await readViscaPosition(host, options);
-      const second = await readViscaPosition(host, options);
-      if (first.pan === second.pan && first.tilt === second.tilt && first.zoom === second.zoom) {
-        const matches = state.ptz.presets.filter(
-          ({ position }) =>
-            position &&
-            Math.abs(position.pan - second.pan) <= 12 &&
-            Math.abs(position.tilt - second.tilt) <= 12 &&
-            Math.abs(position.zoom - second.zoom) <= 20,
-        );
-        if (matches.length === 1) presetId = matches[0]!.id;
-      }
-    } catch {
-      // Feedback can be unavailable on cameras without VISCA support.
-    }
-    sendJson(res, 200, { presetId });
+    sendJson(res, 200, { presetId: currentCameraPreset });
     return;
   }
 
@@ -649,11 +674,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     presetCaptureBatch.assertInactive();
     if (body.mode !== undefined && body.mode !== "native" && body.mode !== "smooth")
       throw Object.assign(new Error("Invalid preset recall mode"), { status: 400 });
-    sendJson(
-      res,
-      200,
-      await coordinator.recallPreset(String(body.presetId || ""), actor, body.mode || "native"),
-    );
+    presetRecallGeneration++;
+    presetRecallsRunning++;
+    currentCameraPreset = null;
+    try {
+      sendJson(
+        res,
+        200,
+        await coordinator.recallPreset(String(body.presetId || ""), actor, body.mode || "native"),
+      );
+    } finally {
+      presetRecallsRunning--;
+    }
     return;
   }
 
