@@ -19,6 +19,7 @@ export interface SmoothMotionOptions {
   zoomPolarity?: number;
   zoomBraking?: Map<number, number>;
   axisRates?: PtzPosition;
+  finishNearTarget?(): Promise<void>;
 }
 
 const axes = ["pan", "tilt", "zoom"] as const;
@@ -74,6 +75,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
     zoomPolarity = 1,
     zoomBraking,
     axisRates,
+    finishNearTarget,
   } = options;
   const start = await readPosition();
   const startedAt = performance.now();
@@ -92,6 +94,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
   let correctionStartedAt = 0;
   let settledAnchor: PtzPosition | null = null;
   let settledSince = 0;
+  let released = false;
   const duration = axisRates
     ? Math.max(
         0.5,
@@ -157,6 +160,33 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
             zoomBraking.set(zoomDirection, 0.75 * coastSeconds + 0.25 * observed);
           }
           if (Math.abs(target.zoom - now.zoom) <= tolerance.zoom) return;
+          if (finishNearTarget && !correction && Math.abs(target.zoom - now.zoom) <= 250) {
+            await stop();
+            released = true;
+            if (signal.aborted) throw new Error("Smooth camera movement was interrupted");
+            await finishNearTarget();
+            let matchingSince: number | null = null;
+            while (performance.now() - startedAt < timeoutMs) {
+              if (signal.aborted) throw new Error("Smooth camera movement was interrupted");
+              const position = await readPosition();
+              if (signal.aborted) throw new Error("Smooth camera movement was interrupted");
+              const time = performance.now();
+              if (
+                axes.every((axis) => Math.abs(target[axis] - position[axis]) <= tolerance[axis])
+              ) {
+                matchingSince ??= time;
+                if (time - matchingSince >= 350) return;
+              } else {
+                matchingSince = null;
+              }
+              if (time - sampledAt > 2500)
+                throw new Error(
+                  `Camera did not settle at the preset after its final adjustment (zoom ${position.zoom}; target ${target.zoom}).`,
+                );
+              await new Promise((resolve) => setTimeout(resolve, sampleMs));
+            }
+            throw new Error("Smooth camera movement exceeded its safety timeout");
+          }
           if (correction)
             throw new Error(`Camera settled at zoom ${now.zoom}; target was ${target.zoom}.`);
           correction = true;
@@ -184,6 +214,6 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
     }
   } finally {
     // Always release motion, including transport failure, interruption, and timeout.
-    await stop();
+    if (!released) await stop();
   }
 }

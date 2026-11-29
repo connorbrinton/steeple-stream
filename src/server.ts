@@ -37,7 +37,7 @@ const zoomBrakingByCamera = new Map<string, Map<number, number>>();
 const ptzController = new PtzController({
   config: config.ptz,
   stopManual: () => manualPtz.stop(),
-  smoothRunner: async ({ target, source, signal }) => {
+  smoothRunner: async ({ target, source, signal, finishNearTarget }) => {
     const host = configuredCameraHost(source);
     let zoomBraking = zoomBrakingByCamera.get(host);
     if (!zoomBraking) {
@@ -54,6 +54,7 @@ const ptzController = new PtzController({
       target,
       signal,
       zoomBraking,
+      finishNearTarget,
       axisRates: { pan: 360, tilt: 227, zoom: 6484 },
       readPosition: async () => {
         const options = { port: config.ptz.ndiFeedbackPort, timeoutMs: 350 };

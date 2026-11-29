@@ -39,7 +39,12 @@ interface PtzRunner {
 }
 
 interface SmoothRunner {
-  (options: { target: PtzPosition; source: VideoSource; signal: AbortSignal }): Promise<void>;
+  (options: {
+    target: PtzPosition;
+    source: VideoSource;
+    signal: AbortSignal;
+    finishNearTarget(): Promise<void>;
+  }): Promise<void>;
 }
 
 type SocketFactory = () => dgram.Socket;
@@ -149,6 +154,16 @@ export class PtzController {
         throw error;
       }
       const presetIndex = cameraPresetNumber - 1;
+      const recallNative = (speed: number) =>
+        this.runner.recallNdiPreset({
+          helper: this.config.ndiHelper || null,
+          sourceName,
+          urlAddress: source.ndi?.urlAddress || "",
+          presetIndex,
+          speed,
+          settleMs: this.config.ndiSettleMs ?? 750,
+          timeoutMs: this.config.timeoutMs || 1500,
+        });
       if (mode === "smooth") {
         if (!this.smoothRunner)
           throw Object.assign(new Error("Synchronized motion is not available"), { status: 409 });
@@ -164,6 +179,7 @@ export class PtzController {
           target: preset.position,
           source: source as VideoSource,
           signal: abort.signal,
+          finishNearTarget: () => recallNative(0.25),
         });
         const active = { abort, task };
         this.activeSmooth = active;
@@ -181,15 +197,7 @@ export class PtzController {
           cameraPreset: cameraPresetNumber,
         };
       }
-      await this.runner.recallNdiPreset({
-        helper: this.config.ndiHelper || null,
-        sourceName,
-        urlAddress: source.ndi?.urlAddress || "",
-        presetIndex,
-        speed: this.config.ndiPresetSpeed ?? 1,
-        settleMs: this.config.ndiSettleMs ?? 750,
-        timeoutMs: this.config.timeoutMs || 1500,
-      });
+      await recallNative(this.config.ndiPresetSpeed ?? 1);
       return {
         transport,
         status: "recalled",
