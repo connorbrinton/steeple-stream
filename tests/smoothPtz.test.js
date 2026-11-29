@@ -78,6 +78,36 @@ test("cancellation always stops velocity commands", async () => {
   assert.equal(calls, 1);
 });
 
+test("learns zoom braking from settled feedback and makes only one correction", async () => {
+  let zoom = 0;
+  let previousCommand = 0;
+  const directions = [];
+  const zoomBraking = new Map();
+  await assert.rejects(
+    runSynchronizedMove({
+      target: { pan: 0, tilt: 0, zoom: 100 },
+      signal: new AbortController().signal,
+      sampleMs: 10,
+      zoomBraking,
+      readPosition: async () => ({ pan: 0, tilt: 0, zoom }),
+      sendVelocity: async ({ zoom: command }) => {
+        if (command !== previousCommand) {
+          if (command) directions.push(Math.sign(command));
+          // Both directions overshoot. The controller must stop and report the second miss.
+          if (command > 0) zoom = 140;
+          if (command < 0) zoom = 60;
+          if (command === 0 && previousCommand > 0) zoom += 10;
+          previousCommand = command;
+        }
+      },
+      stop: async () => {},
+    }),
+    /settled at zoom 60/,
+  );
+  assert.deepEqual(directions, [1, -1]);
+  assert.ok(zoomBraking.has(1));
+});
+
 test("position inquiry failure after movement stops the camera", async () => {
   let stopped = 0;
   let reads = 0;

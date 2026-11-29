@@ -17,6 +17,7 @@ export interface SmoothMotionOptions {
   panPolarity?: number;
   tiltPolarity?: number;
   zoomPolarity?: number;
+  zoomBraking?: Map<number, number>;
 }
 
 const axes = ["pan", "tilt", "zoom"] as const;
@@ -70,6 +71,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
     panPolarity = 1,
     tiltPolarity = 1,
     zoomPolarity = 1,
+    zoomBraking,
   } = options;
   const start = await readPosition();
   const startedAt = performance.now();
@@ -80,24 +82,71 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
     zoom: startedAt,
   };
   const polarity = { pan: panPolarity, tilt: tiltPolarity, zoom: zoomPolarity };
+  let previousAt = startedAt;
+  let zoomSpeed = 0;
+  let zoomDirection = Math.sign(target.zoom - start.zoom);
+  let brake: { position: number; speed: number; at: number } | null = null;
+  let correction = false;
+  let correctionStartedAt = 0;
+  let settledAnchor: PtzPosition | null = null;
+  let settledSince = 0;
   try {
     while (true) {
       if (signal.aborted) throw new Error("Smooth camera movement was interrupted");
       const now = await readPosition();
       if (signal.aborted) throw new Error("Smooth camera movement was interrupted");
-      const elapsed = performance.now() - startedAt;
+      const sampledAt = performance.now();
+      const elapsed = sampledAt - startedAt;
       if (elapsed > timeoutMs)
         throw new Error("Smooth camera movement exceeded its safety timeout");
       const velocity = synchronizedVelocity(start, now, target, polarity);
+      const dt = Math.max((sampledAt - previousAt) / 1000, 0.001);
+      zoomSpeed = 0.5 * zoomSpeed + 0.5 * ((now.zoom - last.zoom) / dt);
+      previousAt = sampledAt;
+      const remainingZoom = (target.zoom - now.zoom) * zoomDirection;
+      const coastSeconds = zoomBraking?.get(zoomDirection) ?? (zoomBraking ? 0.16 : 0);
+      const stoppingDistance = Math.max(0, zoomSpeed * zoomDirection) * coastSeconds;
       if (
-        axes.every((axis) => velocity[axis] === 0) &&
-        axes.every(
-          (axis) =>
-            Math.abs(target[axis] - now[axis]) <= tolerance[axis] ||
-            Math.abs(target[axis] - start[axis]) <= tolerance[axis],
+        !brake &&
+        (remainingZoom <= Math.max(tolerance.zoom, stoppingDistance) ||
+          (correction && sampledAt - correctionStartedAt >= 350))
+      ) {
+        brake = { position: now.zoom, speed: zoomSpeed, at: sampledAt };
+      }
+      if (brake) velocity.zoom = 0;
+      else if (correction) velocity.zoom = zoomDirection * zoomPolarity * 0.07;
+      else if (velocity.zoom * zoomPolarity * zoomDirection < 0) velocity.zoom = 0;
+      if (
+        brake &&
+        (["pan", "tilt"] as const).every(
+          (axis) => Math.abs(target[axis] - now[axis]) <= tolerance[axis],
         )
-      )
-        return;
+      ) {
+        velocity.pan = velocity.tilt = 0;
+        if (!settledAnchor || axes.some((axis) => Math.abs(now[axis] - settledAnchor![axis]) > 2)) {
+          settledAnchor = now;
+          settledSince = sampledAt;
+        }
+        if (sampledAt - settledSince >= 450 && sampledAt - brake.at >= 450) {
+          const coast = (now.zoom - brake.position) * zoomDirection;
+          const speed = brake.speed * zoomDirection;
+          if (!correction && zoomBraking && speed >= 40 && coast >= 0) {
+            const observed = clamp(coast / speed, 0, 0.6);
+            zoomBraking.set(zoomDirection, 0.75 * coastSeconds + 0.25 * observed);
+          }
+          if (Math.abs(target.zoom - now.zoom) <= tolerance.zoom) return;
+          if (correction)
+            throw new Error(`Camera settled at zoom ${now.zoom}; target was ${target.zoom}.`);
+          correction = true;
+          correctionStartedAt = sampledAt;
+          zoomDirection = Math.sign(target.zoom - now.zoom);
+          brake = null;
+          settledAnchor = null;
+          velocity.zoom = zoomDirection * zoomPolarity * 0.07;
+        }
+      } else {
+        settledAnchor = null;
+      }
       for (const axis of axes) {
         if (Math.abs(now[axis] - last[axis]) > 1) changedAt[axis] = performance.now();
         const planned = Math.abs(target[axis] - start[axis]) > tolerance[axis];
