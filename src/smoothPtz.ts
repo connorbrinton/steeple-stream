@@ -156,9 +156,15 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
             : 0);
       const lookahead = axisModel ? Math.min(dt, 0.2) * 0.45 : 0;
       const stoppingDistance = Math.max(0, zoomSpeed * zoomDirection) * (coastSeconds + lookahead);
+      // The wide-end limit already bounds travel. Predictive braking here can
+      // strand zoom short of the stop and create an avoidable second pulse.
+      const approachingWideLimit = axisModel && target.zoom === 0 && zoomDirection < 0;
+      const brakeDistance = approachingWideLimit
+        ? tolerance.zoom
+        : Math.max(tolerance.zoom, stoppingDistance);
       if (
         !brake &&
-        (remainingZoom <= Math.max(tolerance.zoom, stoppingDistance) ||
+        (remainingZoom <= brakeDistance ||
           (correction && sampledAt - correctionStartedAt >= (axisModel ? 110 : 350)))
       ) {
         brake = { position: now.zoom, speed: zoomSpeed, at: sampledAt };
