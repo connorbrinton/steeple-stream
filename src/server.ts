@@ -617,6 +617,32 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
+  if (method === "GET" && url.pathname === "/api/ptz/current-preset") {
+    auth.authorize(req, "operator");
+    const state = await store.read();
+    let presetId: string | null = null;
+    try {
+      const host = configuredCameraHost(state.cameraControlSource || state.source);
+      const options = { port: config.ptz.ndiFeedbackPort };
+      const first = await readViscaPosition(host, options);
+      const second = await readViscaPosition(host, options);
+      if (first.pan === second.pan && first.tilt === second.tilt && first.zoom === second.zoom) {
+        const matches = state.ptz.presets.filter(
+          ({ position }) =>
+            position &&
+            Math.abs(position.pan - second.pan) <= 12 &&
+            Math.abs(position.tilt - second.tilt) <= 12 &&
+            Math.abs(position.zoom - second.zoom) <= 20,
+        );
+        if (matches.length === 1) presetId = matches[0]!.id;
+      }
+    } catch {
+      // Feedback can be unavailable on cameras without VISCA support.
+    }
+    sendJson(res, 200, { presetId });
+    return;
+  }
+
   if (method === "POST" && url.pathname === "/api/ptz/recall") {
     const actor = auth.authorize(req, "operator", { csrfRequired: true });
     const body = await parseJson(req);
