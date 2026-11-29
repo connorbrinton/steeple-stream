@@ -10,7 +10,7 @@ import { BroadcastService } from "./broadcastService.js";
 import { IngestManager } from "./ingestManager.js";
 import { RtmpsForwarding } from "./rtmpsForwarding.js";
 import { PtzController } from "./ptzController.js";
-import { runSynchronizedMove } from "./smoothPtz.js";
+import { rl500PresetMatchTolerance, runSynchronizedMove } from "./smoothPtz.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
 import { ManualPtz, cameraVelocity } from "./manualPtz.js";
@@ -198,9 +198,9 @@ async function pollCurrentCameraPreset() {
       const matches = state.ptz.presets.filter(
         ({ position }) =>
           position &&
-          Math.abs(position.pan - second.pan) <= 12 &&
-          Math.abs(position.tilt - second.tilt) <= 12 &&
-          Math.abs(position.zoom - second.zoom) <= 20,
+          Math.abs(position.pan - second.pan) <= rl500PresetMatchTolerance.pan &&
+          Math.abs(position.tilt - second.tilt) <= rl500PresetMatchTolerance.tilt &&
+          Math.abs(position.zoom - second.zoom) <= rl500PresetMatchTolerance.zoom,
       );
       if (matches.length === 1) presetId = matches[0]!.id;
     }

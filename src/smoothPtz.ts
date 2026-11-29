@@ -32,6 +32,10 @@ export interface SmoothMotionOptions {
 
 const axes = ["pan", "tilt", "zoom"] as const;
 const tolerance: PtzPosition = { pan: 12, tilt: 12, zoom: 20 };
+// The RL500 can travel more than 100 units in a single low-speed zoom pulse.
+// Keep the braking target tight, and allow a settled error below half a percent
+// of full travel before asking the lens to make another visible adjustment.
+export const rl500PresetMatchTolerance: PtzPosition = { ...tolerance, zoom: 64 };
 const stopped: PtzVelocity = { pan: 0, tilt: 0, zoom: 0 };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -181,7 +185,8 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
             const observed = clamp(coast / speed, 0, 0.6);
             zoomBraking.set(zoomDirection, 0.75 * coastSeconds + 0.25 * observed);
           }
-          if (Math.abs(target.zoom - now.zoom) <= tolerance.zoom) return;
+          const zoomTolerance = axisModel ? rl500PresetMatchTolerance.zoom : tolerance.zoom;
+          if (Math.abs(target.zoom - now.zoom) <= zoomTolerance) return;
           if (correction)
             throw new Error(`Camera settled at zoom ${now.zoom}; target was ${target.zoom}.`);
           correction = true;
