@@ -732,6 +732,19 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
+  const recallStatus = /^\/api\/ptz\/recall\/([a-f0-9-]{36})$/i.exec(url.pathname);
+  if (method === "GET" && recallStatus) {
+    const actor = auth.authorize(req, "operator");
+    const result = recallResults.get(recallStatus[1]!);
+    if (result && result.email === actor.email) {
+      sendJson(res, 200, { error: result.error });
+    } else {
+      res.writeHead(204, { "cache-control": "no-store" });
+      res.end();
+    }
+    return;
+  }
+
   if (method === "POST" && url.pathname === "/api/ptz/recall") {
     const actor = auth.authorize(req, "operator", { csrfRequired: true });
     const body = await parseJson(req);
