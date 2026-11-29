@@ -40,13 +40,27 @@ const ptzController = new PtzController({
     const host = configuredCameraHost(source);
     const owner = "smooth:" + randomUUID();
     let sequence = 0;
+    const trace = process.env.STEEPLE_PTZ_MOTION_TRACE === "1";
+    const logMotion = (event: string, value?: object) => {
+      if (trace) console.info(JSON.stringify({ event, owner, atMs: performance.now(), value }));
+    };
     await runSynchronizedMove({
       target,
       signal,
-      readPosition: () => readViscaPosition(host, { port: config.ptz.ndiFeedbackPort }),
-      sendVelocity: (velocity) =>
-        manualPtz.move(source, owner, { ...velocity, watchdogMs: 1500 }, ++sequence),
-      stop: () => manualPtz.stop(),
+      readPosition: async () => {
+        const position = await readViscaPosition(host, { port: config.ptz.ndiFeedbackPort });
+        logMotion("ptz-position", position);
+        return position;
+      },
+      sendVelocity: async (velocity) => {
+        logMotion("ptz-velocity-request", velocity);
+        await manualPtz.move(source, owner, { ...velocity, watchdogMs: 1500 }, ++sequence);
+        logMotion("ptz-velocity-dispatched", velocity);
+      },
+      stop: async () => {
+        await manualPtz.stop();
+        logMotion("ptz-stop-dispatched");
+      },
     });
   },
 });

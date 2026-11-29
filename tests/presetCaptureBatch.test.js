@@ -6,7 +6,7 @@ const coordinates = (pan, zoom = 0) => ({ pan, tilt: 0, zoom });
 const preset = (id, position = null) => ({
   id,
   name: id.toUpperCase(),
-  ndiPreset: id === "a" ? 1 : 2,
+  ndiPreset: "abc".indexOf(id) + 1,
   position,
 });
 
@@ -63,12 +63,12 @@ test("automatically recalls and saves each preset after it settles", async () =>
   const saved = [];
   const batch = new PresetCaptureBatch({
     plan: async () => ({
-      presets: [preset("a"), preset("b")],
+      presets: [preset("a"), preset("b"), preset("c")],
       readPosition: async () => ({ ...current }),
     }),
     recall: async (id) => {
       recalled.push(id);
-      current = id === "a" ? coordinates(20, 300) : coordinates(500, 2000);
+      current = { a: coordinates(20, 300), b: coordinates(500, 2000), c: coordinates(900) }[id];
     },
     capture: async (id, position) => {
       saved.push({ id, position: { ...position } });
@@ -79,12 +79,38 @@ test("automatically recalls and saves each preset after it settles", async () =>
   await batch.start();
   const status = await untilDone(batch);
   assert.equal(status.stage, "completed");
-  assert.equal(status.completed, 2);
-  assert.deepEqual(recalled, ["a", "b"]);
+  assert.equal(status.completed, 3);
+  assert.deepEqual(recalled, ["a", "b", "c", "b", "a", "c"]);
   assert.deepEqual(
     saved.map((s) => s.position),
-    [coordinates(20, 300), coordinates(500, 2000)],
+    [coordinates(500, 2000), coordinates(20, 300), coordinates(900)],
   );
+});
+
+test("does not overwrite a preset whose second settled reading disagrees", async () => {
+  const clock = fakeClock();
+  let current = coordinates(0);
+  let bRecalls = 0;
+  const saved = [];
+  const batch = new PresetCaptureBatch({
+    plan: async () => ({
+      presets: [preset("a"), preset("b", coordinates(200)), preset("c")],
+      readPosition: async () => ({ ...current }),
+    }),
+    recall: async (id) => {
+      current = coordinates(id === "a" ? 50 : id === "c" ? 500 : ++bRecalls === 1 ? 200 : 250);
+    },
+    capture: async (id) => {
+      saved.push(id);
+    },
+    clock: clock.now,
+    sleep: clock.sleep,
+  });
+  await batch.start();
+  const status = await untilDone(batch);
+  assert.equal(status.stage, "failed");
+  assert.match(status.error, /"B" landed at different positions/);
+  assert.deepEqual(saved, []);
 });
 
 test("defers the initially stationary preset until after another has moved", async () => {
@@ -94,12 +120,12 @@ test("defers the initially stationary preset until after another has moved", asy
   const saved = [];
   const batch = new PresetCaptureBatch({
     plan: async () => ({
-      presets: [preset("a"), preset("b")],
+      presets: [preset("a"), preset("b"), preset("c")],
       readPosition: async () => ({ ...current }),
     }),
     recall: async (id) => {
       recalled.push(id);
-      current = id === "a" ? coordinates(10) : coordinates(200);
+      current = { a: coordinates(10), b: coordinates(200), c: coordinates(500) }[id];
     },
     capture: async (id) => {
       saved.push(id);
@@ -110,8 +136,8 @@ test("defers the initially stationary preset until after another has moved", asy
   await batch.start();
   const status = await untilDone(batch);
   assert.equal(status.stage, "completed");
-  assert.deepEqual(recalled, ["a", "b", "a"]);
-  assert.deepEqual(saved, ["b", "a"]);
+  assert.deepEqual(recalled, ["a", "b", "c", "a", "c", "b", "a"]);
+  assert.deepEqual(saved, ["c", "b", "a"]);
 });
 
 test("never saves a preset that does not move or whose destination cannot be verified", async () => {
