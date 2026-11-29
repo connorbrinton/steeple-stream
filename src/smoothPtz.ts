@@ -6,6 +6,15 @@ export interface PtzVelocity {
   zoom: number;
 }
 
+export interface AxisModel {
+  positiveRate: number;
+  negativeRate: number;
+  deadZone: number;
+  lagSeconds: number;
+  delaySeconds: number;
+  speedLimit: number;
+}
+
 export interface SmoothMotionOptions {
   target: PtzPosition;
   readPosition(): Promise<PtzPosition>;
@@ -19,6 +28,7 @@ export interface SmoothMotionOptions {
   zoomPolarity?: number;
   zoomBraking?: Map<number, number>;
   axisRates?: PtzPosition;
+  axisModel?: Record<keyof PtzPosition, AxisModel>;
 }
 
 const axes = ["pan", "tilt", "zoom"] as const;
@@ -74,6 +84,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
     zoomPolarity = 1,
     zoomBraking,
     axisRates,
+    axisModel,
   } = options;
   const start = await readPosition();
   const startedAt = performance.now();
@@ -92,12 +103,17 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
   let correctionStartedAt = 0;
   let settledAnchor: PtzPosition | null = null;
   let settledSince = 0;
-  const duration = axisRates
+  const duration = axisModel
     ? Math.max(
         0.5,
-        ...axes.map((axis) => Math.abs(target[axis] - start[axis]) / axisRates[axis] / 0.88),
+        ...axes.map((axis) => Math.abs(target[axis] - start[axis]) / axisModel[axis].speedLimit),
       )
-    : 0;
+    : axisRates
+      ? Math.max(
+          0.5,
+          ...axes.map((axis) => Math.abs(target[axis] - start[axis]) / axisRates[axis] / 0.88),
+        )
+      : 0;
   try {
     while (true) {
       if (signal.aborted) throw new Error("Smooth camera movement was interrupted");
@@ -108,7 +124,26 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
       if (elapsed > timeoutMs)
         throw new Error("Smooth camera movement exceeded its safety timeout");
       const velocity = synchronizedVelocity(start, now, target, polarity);
-      if (axisRates) {
+      if (axisModel) {
+        for (const axis of axes) {
+          const model = axisModel[axis];
+          const remaining = target[axis] - now[axis];
+          const travel = target[axis] - start[axis];
+          if (Math.abs(remaining) <= tolerance[axis] || Math.abs(travel) <= tolerance[axis])
+            continue;
+          const direction = Math.sign(remaining);
+          const rate = direction > 0 ? model.positiveRate : model.negativeRate;
+          const ramp = clamp(elapsed / 350, 0.2, 1);
+          const approachSeconds =
+            model.delaySeconds + model.lagSeconds + (axis === "zoom" ? 0.33 : 0.18);
+          const desiredSpeed = Math.min(
+            (Math.abs(travel) / duration) * ramp,
+            Math.abs(remaining) / approachSeconds,
+          );
+          velocity[axis] =
+            direction * polarity[axis] * clamp(model.deadZone + desiredSpeed / rate, 0.015, 0.88);
+        }
+      } else if (axisRates) {
         for (const axis of axes) {
           const remaining = target[axis] - now[axis];
           const travel = target[axis] - start[axis];
@@ -123,10 +158,18 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
         }
       }
       const dt = Math.max((sampledAt - previousAt) / 1000, 0.001);
-      zoomSpeed = 0.5 * zoomSpeed + 0.5 * ((now.zoom - last.zoom) / dt);
+      const measuredSpeed = (now.zoom - last.zoom) / dt;
+      const speedWeight = axisModel ? 1 - Math.exp(-dt / 0.1) : 0.5;
+      zoomSpeed += speedWeight * (measuredSpeed - zoomSpeed);
       previousAt = sampledAt;
       const remainingZoom = (target.zoom - now.zoom) * zoomDirection;
-      const coastSeconds = zoomBraking?.get(zoomDirection) ?? (zoomBraking ? 0.16 : 0);
+      const coastSeconds =
+        zoomBraking?.get(zoomDirection) ??
+        (axisModel
+          ? axisModel.zoom.delaySeconds + axisModel.zoom.lagSeconds
+          : zoomBraking
+            ? 0.16
+            : 0);
       const stoppingDistance = Math.max(0, zoomSpeed * zoomDirection) * coastSeconds;
       if (
         !brake &&
@@ -136,7 +179,8 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
         brake = { position: now.zoom, speed: zoomSpeed, at: sampledAt };
       }
       if (brake) velocity.zoom = 0;
-      else if (correction) velocity.zoom = zoomDirection * zoomPolarity * 0.07;
+      else if (correction)
+        velocity.zoom = zoomDirection * zoomPolarity * (axisModel ? 0.025 : 0.07);
       else if (velocity.zoom * zoomPolarity * zoomDirection < 0) velocity.zoom = 0;
       if (
         brake &&
@@ -164,7 +208,7 @@ export async function runSynchronizedMove(options: SmoothMotionOptions): Promise
           zoomDirection = Math.sign(target.zoom - now.zoom);
           brake = null;
           settledAnchor = null;
-          velocity.zoom = zoomDirection * zoomPolarity * 0.07;
+          velocity.zoom = zoomDirection * zoomPolarity * (axisModel ? 0.025 : 0.07);
         }
       } else {
         settledAnchor = null;
