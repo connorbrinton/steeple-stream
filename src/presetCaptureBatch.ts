@@ -179,36 +179,58 @@ export class PresetCaptureBatch {
       // If the camera initially happens to be at the first preset, revisit it
       // after other shots rather than claiming success without seeing movement.
       const queue = [...presets];
+      const observations = new Map<string, { before: PtzPosition; position: PtzPosition }>();
       let deferredFirst = false;
+      let verifying = false;
       while (queue.length) {
         interrupted(signal);
         const preset = queue.shift()!;
         this.status.current = { id: preset.id, name: preset.name };
         const before = await readPosition();
+        const first = observations.get(preset.id);
+        if (first && closeEnough(before, first.before, stableTolerance))
+          throw new Error(`Cannot verify "${preset.name}" from a distinct starting position.`);
         interrupted(signal);
         await this.options.recall(preset.id, actor);
         interrupted(signal);
         const settled = await waitForPresetToSettle(readPosition, before, signal, this.options);
         if (!settled.moved) {
-          if (!deferredFirst && this.status.completed === 0 && queue.length) {
+          if (!verifying && !deferredFirst && observations.size === 0 && queue.length) {
             deferredFirst = true;
             queue.push(preset);
             continue;
           }
-          // A previously captured target that hasn't moved is safe to retain.
-          if (!preset.position || !closeEnough(preset.position, settled.position, stableTolerance))
-            throw new Error(
-              'No camera movement detected for "' +
-                preset.name +
-                '". Its target could not be verified; no position was saved.',
-            );
+          throw new Error(
+            'No camera movement detected for "' +
+              preset.name +
+              '". Its target could not be verified; no position was saved.',
+          );
         }
         // Verify once more before committing; don't save coordinates from a camera
         // that's still moving or that was changed by an external controller.
+        await (this.options.sleep ?? delay)(this.options.sampleMs ?? 350, signal);
+        interrupted(signal);
         const verified = await readPosition();
         interrupted(signal);
         if (!closeEnough(verified, settled.position, stableTolerance))
           throw new Error('Position changed while saving preset "' + preset.name + '"');
+        if (!verifying) {
+          observations.set(preset.id, { before, position: verified });
+          if (queue.length === 0) {
+            if (presets.length < 3)
+              throw new Error("Capture requires at least three presets for distinct approaches.");
+            const order = [...observations.keys()].reverse();
+            order.push(order.shift()!);
+            queue.push(...order.map((id) => presets.find((entry) => entry.id === id)!));
+            verifying = true;
+          }
+          continue;
+        }
+        if (!first || !closeEnough(verified, first.position, stableTolerance)) {
+          throw new Error(
+            `Preset "${preset.name}" landed at different positions: ${JSON.stringify(first?.position)} and ${JSON.stringify(verified)}.`,
+          );
+        }
         await this.options.capture(preset.id, verified, actor);
         this.status.results.push({
           id: preset.id,
