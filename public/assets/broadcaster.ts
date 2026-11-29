@@ -74,7 +74,7 @@ let previewAssets: Promise<void> | null = null;
 const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
 let presetSignature = "";
 let latestRecall = 0;
-let currentPresetLookup = false;
+let currentPresetId: string | null = null;
 let manualSourceSignature = "";
 
 stopCameraMotion.addEventListener("click", async () => {
@@ -276,6 +276,7 @@ function renderPtzControls(state) {
     });
     groups.get(group).append(button);
   }
+  renderCurrentPreset();
 }
 
 async function recallPreset(button, presetId) {
@@ -301,7 +302,7 @@ async function recallPreset(button, presetId) {
     button.removeAttribute("aria-busy");
     // Restart the recent-request animation even when the same preset is tapped again.
     if (smooth) {
-      void refreshCurrentPreset();
+      renderCurrentPreset();
     } else {
       void button.offsetWidth;
       button.classList.add("preset-recent");
@@ -314,41 +315,18 @@ async function recallPreset(button, presetId) {
   }
 }
 
-async function refreshCurrentPreset() {
-  const request = latestRecall;
-  if (
-    currentPresetLookup ||
-    !sessionReady ||
-    !smoothPresetRecall.checked ||
-    ptzControls.querySelector(".preset-pending")
-  )
-    return;
-  currentPresetLookup = true;
-  let presetId: string | null = null;
-  try {
-    const response = await fetch("/api/ptz/current-preset", {
-      cache: "no-store",
-      signal: AbortSignal.timeout(3500),
-    });
-    if (response.ok) ({ presetId } = await response.json());
-  } catch {
-    // Clear the highlight when position feedback is unavailable.
-  } finally {
-    currentPresetLookup = false;
-  }
-  if (request !== latestRecall || !smoothPresetRecall.checked) return;
+function renderCurrentPreset() {
+  const presetId =
+    smoothPresetRecall.checked && !ptzControls.querySelector(".preset-pending")
+      ? currentPresetId
+      : null;
   for (const button of ptzControls.querySelectorAll("button")) {
     if (button.dataset.presetId === presetId) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   }
 }
 
-smoothPresetRecall.addEventListener("change", () => {
-  for (const button of ptzControls.querySelectorAll("button"))
-    button.removeAttribute("aria-current");
-  void refreshCurrentPreset();
-});
-setInterval(() => void refreshCurrentPreset(), 3000);
+smoothPresetRecall.addEventListener("change", renderCurrentPreset);
 
 function markPreviewPlaying() {
   window.SteepleEarlyPlay?.playing();
@@ -551,6 +529,14 @@ async function connect() {
     void refreshRtmps(true);
 
     const events = new EventSource("/api/events");
+    events.addEventListener("camera-preset", (event) => {
+      currentPresetId = JSON.parse(event.data).presetId;
+      renderCurrentPreset();
+    });
+    events.addEventListener("error", () => {
+      currentPresetId = null;
+      renderCurrentPreset();
+    });
     events.addEventListener("state", (event) => renderState(JSON.parse(event.data)));
     events.addEventListener("health", (event) => {
       const healthState = JSON.parse(event.data);
