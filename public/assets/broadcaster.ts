@@ -74,6 +74,7 @@ let previewAssets: Promise<void> | null = null;
 const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
 let presetSignature = "";
 let latestRecall = 0;
+let pendingSmoothRecall: { operationId: string; finish(error: string | null): void } | null = null;
 let currentPresetId: string | null = null;
 let manualSourceSignature = "";
 
@@ -103,7 +104,7 @@ async function post(
   body = {},
   method: "POST" | "PUT" = "POST",
   refreshAfter = true,
-  timeoutMs = 5000,
+  awaitRecallEvent = false,
 ) {
   if (!csrfToken) {
     alert("Connecting to camera control. Check your connection and try again.");
@@ -113,11 +114,13 @@ async function post(
     method,
     headers: { "content-type": "application/json", "x-steeple-csrf": csrfToken },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(5000),
   }).catch((error) => {
+    if (awaitRecallEvent) return null;
     alert("Could not send the request. Check your connection and try again.");
     throw error;
   });
+  if (!response) return null;
   if (!response.ok) {
     const payload = await response.json().catch(() => ({ error: response.statusText }));
     if (payload.code === "unit-selection-required")
@@ -282,6 +285,7 @@ function renderPtzControls(state) {
 async function recallPreset(button, presetId) {
   const request = ++latestRecall;
   const smooth = smoothPresetRecall.checked;
+  pendingSmoothRecall = null;
   for (const other of ptzControls.querySelectorAll("button")) {
     other.classList.remove("preset-pending", "preset-recent");
     other.removeAttribute("aria-busy");
@@ -289,24 +293,38 @@ async function recallPreset(button, presetId) {
   }
   button.classList.add("preset-pending");
   button.setAttribute("aria-busy", "true");
-  try {
-    await post(
-      "/api/ptz/recall",
-      { presetId, mode: smooth ? "smooth" : "native" },
-      "POST",
-      false,
-      smooth ? 60000 : 5000,
+  if (smooth) {
+    const operationId = crypto.randomUUID();
+    const finish = (error: string | null) => {
+      clearTimeout(timer);
+      if (pendingSmoothRecall?.operationId !== operationId) return;
+      pendingSmoothRecall = null;
+      if (request !== latestRecall || !ptzControls.contains(button)) return;
+      button.classList.remove("preset-pending");
+      button.removeAttribute("aria-busy");
+      renderCurrentPreset();
+      if (error) alert(error);
+    };
+    const timer = setTimeout(
+      () => finish("Camera recall result was not received. Check the preview before retrying."),
+      65000,
     );
+    pendingSmoothRecall = { operationId, finish };
+    try {
+      await post("/api/ptz/recall", { presetId, mode: "smooth", operationId }, "POST", false, true);
+    } catch {
+      finish(null);
+    }
+    return;
+  }
+  try {
+    await post("/api/ptz/recall", { presetId, mode: "native" }, "POST", false);
     if (request !== latestRecall || !ptzControls.contains(button)) return;
     button.classList.remove("preset-pending");
     button.removeAttribute("aria-busy");
     // Restart the recent-request animation even when the same preset is tapped again.
-    if (smooth) {
-      renderCurrentPreset();
-    } else {
-      void button.offsetWidth;
-      button.classList.add("preset-recent");
-    }
+    void button.offsetWidth;
+    button.classList.add("preset-recent");
     refresh().catch(console.error);
   } catch {
     if (request !== latestRecall) return;
@@ -529,6 +547,11 @@ async function connect() {
     void refreshRtmps(true);
 
     const events = new EventSource("/api/events");
+    events.addEventListener("preset-recall-result", (event) => {
+      const { operationId, error } = JSON.parse(event.data);
+      const pending = pendingSmoothRecall;
+      if (pending && pending.operationId === operationId) pending.finish(error);
+    });
     events.addEventListener("camera-preset", (event) => {
       currentPresetId = JSON.parse(event.data).presetId;
       renderCurrentPreset();

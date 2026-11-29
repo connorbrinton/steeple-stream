@@ -128,6 +128,7 @@ let currentCameraPreset: string | null = null;
 let positionPollRunning = false;
 let presetRecallsRunning = 0;
 let presetRecallGeneration = 0;
+const recallResults = new Map<string, { email: string; error: string | null }>();
 function setCurrentCameraPreset(presetId: string | null) {
   if (currentCameraPreset === presetId) return;
   currentCameraPreset = presetId;
@@ -332,7 +333,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   if (method === "GET" && url.pathname === "/api/events") {
-    auth.authorize(req, "operator");
+    const actor = auth.authorize(req, "operator");
     res.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache, no-transform",
@@ -348,17 +349,27 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.write(
         `event: camera-preset\ndata: ${JSON.stringify({ presetId: currentCameraPreset })}\n\n`,
       );
+    const sendRecallResult = (operationId: string) => {
+      const result = recallResults.get(operationId);
+      if (result && result.email === actor.email)
+        res.write(
+          `event: preset-recall-result\ndata: ${JSON.stringify({ operationId, error: result.error })}\n\n`,
+        );
+    };
     coordinator.on("changed", stateListener);
     coordinator.on("health-changed", healthListener);
     coordinator.on("camera-preset-changed", sendCameraPreset);
+    coordinator.on("preset-recall-result", sendRecallResult);
     const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), 15000);
     req.on("close", () => {
       clearInterval(heartbeat);
       coordinator.off("changed", stateListener);
       coordinator.off("health-changed", healthListener);
       coordinator.off("camera-preset-changed", sendCameraPreset);
+      coordinator.off("preset-recall-result", sendRecallResult);
     });
     sendCameraPreset();
+    for (const operationId of recallResults.keys()) sendRecallResult(operationId);
     await sendState();
     await sendHealth({ refreshBackend: true });
     return;
@@ -694,18 +705,36 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     presetCaptureBatch.assertInactive();
     if (body.mode !== undefined && body.mode !== "native" && body.mode !== "smooth")
       throw Object.assign(new Error("Invalid preset recall mode"), { status: 400 });
+    const operationId = body.operationId;
+    if (
+      operationId !== undefined &&
+      (body.mode !== "smooth" ||
+        typeof operationId !== "string" ||
+        !/^[a-f0-9-]{36}$/i.test(operationId))
+    )
+      throw Object.assign(new Error("Invalid recall operation ID"), { status: 400 });
     presetRecallGeneration++;
     presetRecallsRunning++;
     setCurrentCameraPreset(null);
-    try {
-      sendJson(
-        res,
-        200,
-        await coordinator.recallPreset(String(body.presetId || ""), actor, body.mode || "native"),
+    const recall = coordinator
+      .recallPreset(String(body.presetId || ""), actor, body.mode || "native")
+      .finally(() => {
+        presetRecallsRunning--;
+      });
+    if (typeof operationId === "string") {
+      const finish = (error: string | null) => {
+        recallResults.set(operationId, { email: actor.email, error });
+        if (recallResults.size > 32) recallResults.delete(recallResults.keys().next().value!);
+        coordinator.emit("preset-recall-result", operationId);
+      };
+      void recall.then(
+        () => finish(null),
+        (error: unknown) => finish(asError(error).message),
       );
-    } finally {
-      presetRecallsRunning--;
+      sendJson(res, 202, { operationId });
+      return;
     }
+    sendJson(res, 200, await recall);
     return;
   }
 
