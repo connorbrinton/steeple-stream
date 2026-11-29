@@ -74,6 +74,7 @@ let previewAssets: Promise<void> | null = null;
 const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
 let presetSignature = "";
 let latestRecall = 0;
+let currentPresetLookup = false;
 let manualSourceSignature = "";
 
 stopCameraMotion.addEventListener("click", async () => {
@@ -97,7 +98,13 @@ document
   .addEventListener("click", () => post("/api/broadcast/mode", { mode: "sacrament" }));
 document.querySelector("#end")!.addEventListener("click", () => post("/api/broadcast/end"));
 
-async function post(url, body = {}, method: "POST" | "PUT" = "POST", refreshAfter = true) {
+async function post(
+  url,
+  body = {},
+  method: "POST" | "PUT" = "POST",
+  refreshAfter = true,
+  timeoutMs = 5000,
+) {
   if (!csrfToken) {
     alert("Connecting to camera control. Check your connection and try again.");
     throw new Error("Not connected to camera control");
@@ -106,7 +113,7 @@ async function post(url, body = {}, method: "POST" | "PUT" = "POST", refreshAfte
     method,
     headers: { "content-type": "application/json", "x-steeple-csrf": csrfToken },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(timeoutMs),
   }).catch((error) => {
     alert("Could not send the request. Check your connection and try again.");
     throw error;
@@ -256,6 +263,7 @@ function renderPtzControls(state) {
     }
     const button = document.createElement("button");
     button.className = "button";
+    button.dataset.presetId = preset.id;
     button.textContent = preset.name;
     button.disabled = !cameraReady;
     button.title = cameraReady
@@ -272,25 +280,32 @@ function renderPtzControls(state) {
 
 async function recallPreset(button, presetId) {
   const request = ++latestRecall;
+  const smooth = smoothPresetRecall.checked;
   for (const other of ptzControls.querySelectorAll("button")) {
     other.classList.remove("preset-pending", "preset-recent");
     other.removeAttribute("aria-busy");
+    other.removeAttribute("aria-current");
   }
   button.classList.add("preset-pending");
   button.setAttribute("aria-busy", "true");
   try {
     await post(
       "/api/ptz/recall",
-      { presetId, mode: smoothPresetRecall.checked ? "smooth" : "native" },
+      { presetId, mode: smooth ? "smooth" : "native" },
       "POST",
       false,
+      smooth ? 60000 : 5000,
     );
     if (request !== latestRecall || !ptzControls.contains(button)) return;
     button.classList.remove("preset-pending");
     button.removeAttribute("aria-busy");
     // Restart the recent-request animation even when the same preset is tapped again.
-    void button.offsetWidth;
-    button.classList.add("preset-recent");
+    if (smooth) {
+      void refreshCurrentPreset();
+    } else {
+      void button.offsetWidth;
+      button.classList.add("preset-recent");
+    }
     refresh().catch(console.error);
   } catch {
     if (request !== latestRecall) return;
@@ -298,6 +313,42 @@ async function recallPreset(button, presetId) {
     button.removeAttribute("aria-busy");
   }
 }
+
+async function refreshCurrentPreset() {
+  const request = latestRecall;
+  if (
+    currentPresetLookup ||
+    !sessionReady ||
+    !smoothPresetRecall.checked ||
+    ptzControls.querySelector(".preset-pending")
+  )
+    return;
+  currentPresetLookup = true;
+  let presetId: string | null = null;
+  try {
+    const response = await fetch("/api/ptz/current-preset", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(3500),
+    });
+    if (response.ok) ({ presetId } = await response.json());
+  } catch {
+    // Clear the highlight when position feedback is unavailable.
+  } finally {
+    currentPresetLookup = false;
+  }
+  if (request !== latestRecall || !smoothPresetRecall.checked) return;
+  for (const button of ptzControls.querySelectorAll("button")) {
+    if (button.dataset.presetId === presetId) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+smoothPresetRecall.addEventListener("change", () => {
+  for (const button of ptzControls.querySelectorAll("button"))
+    button.removeAttribute("aria-current");
+  void refreshCurrentPreset();
+});
+setInterval(() => void refreshCurrentPreset(), 3000);
 
 function markPreviewPlaying() {
   window.SteepleEarlyPlay?.playing();
