@@ -33,11 +33,17 @@ const store = new SqliteStore(config.databasePath, { legacyPath: config.storePat
 const mediamtxManager = new MediaMtxManager(config.mediamtx);
 const mediaBackend = new MediaMtxBackend(config.mediamtx);
 const manualPtz = new ManualPtz(config.ptz);
+const zoomBrakingByCamera = new Map<string, Map<number, number>>();
 const ptzController = new PtzController({
   config: config.ptz,
   stopManual: () => manualPtz.stop(),
   smoothRunner: async ({ target, source, signal }) => {
     const host = configuredCameraHost(source);
+    let zoomBraking = zoomBrakingByCamera.get(host);
+    if (!zoomBraking) {
+      zoomBraking = new Map();
+      zoomBrakingByCamera.set(host, zoomBraking);
+    }
     const owner = "smooth:" + randomUUID();
     let sequence = 0;
     const trace = process.env.STEEPLE_PTZ_MOTION_TRACE === "1";
@@ -47,6 +53,7 @@ const ptzController = new PtzController({
     await runSynchronizedMove({
       target,
       signal,
+      zoomBraking,
       readPosition: async () => {
         const position = await readViscaPosition(host, { port: config.ptz.ndiFeedbackPort });
         logMotion("ptz-position", position);
