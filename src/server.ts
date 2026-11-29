@@ -54,8 +54,13 @@ const ptzController = new PtzController({
       target,
       signal,
       zoomBraking,
+      axisRates: { pan: 360, tilt: 227, zoom: 6484 },
       readPosition: async () => {
-        const position = await readViscaPosition(host, { port: config.ptz.ndiFeedbackPort });
+        const options = { port: config.ptz.ndiFeedbackPort, timeoutMs: 350 };
+        const position = await readViscaPosition(host, options).catch((error: unknown) => {
+          if (signal.aborted) throw error;
+          return readViscaPosition(host, options);
+        });
         logMotion("ptz-position", position);
         return position;
       },
