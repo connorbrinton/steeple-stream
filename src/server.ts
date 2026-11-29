@@ -121,16 +121,22 @@ let currentCameraPreset: string | null = null;
 let positionPollRunning = false;
 let presetRecallsRunning = 0;
 let presetRecallGeneration = 0;
+function setCurrentCameraPreset(presetId: string | null) {
+  if (currentCameraPreset === presetId) return;
+  currentCameraPreset = presetId;
+  coordinator.emit("camera-preset-changed");
+}
+
 setInterval(() => {
   if (positionPollRunning || presetRecallsRunning) return;
   const generation = presetRecallGeneration;
   positionPollRunning = true;
   void pollCurrentCameraPreset()
     .then((presetId) => {
-      if (generation === presetRecallGeneration) currentCameraPreset = presetId;
+      if (generation === presetRecallGeneration) setCurrentCameraPreset(presetId);
     })
     .catch(() => {
-      currentCameraPreset = null;
+      if (generation === presetRecallGeneration) setCurrentCameraPreset(null);
     })
     .finally(() => {
       positionPollRunning = false;
@@ -331,14 +337,21 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.write(`event: health\ndata: ${JSON.stringify(await healthSummary(options))}\n\n`);
     const stateListener = () => sendState().catch(() => {});
     const healthListener = () => sendHealth({ refreshBackend: false }).catch(() => {});
+    const sendCameraPreset = () =>
+      res.write(
+        `event: camera-preset\ndata: ${JSON.stringify({ presetId: currentCameraPreset })}\n\n`,
+      );
     coordinator.on("changed", stateListener);
     coordinator.on("health-changed", healthListener);
+    coordinator.on("camera-preset-changed", sendCameraPreset);
     const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), 15000);
     req.on("close", () => {
       clearInterval(heartbeat);
       coordinator.off("changed", stateListener);
       coordinator.off("health-changed", healthListener);
+      coordinator.off("camera-preset-changed", sendCameraPreset);
     });
+    sendCameraPreset();
     await sendState();
     await sendHealth({ refreshBackend: true });
     return;
@@ -676,7 +689,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       throw Object.assign(new Error("Invalid preset recall mode"), { status: 400 });
     presetRecallGeneration++;
     presetRecallsRunning++;
-    currentCameraPreset = null;
+    setCurrentCameraPreset(null);
     try {
       sendJson(
         res,
