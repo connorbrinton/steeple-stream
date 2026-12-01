@@ -96,8 +96,9 @@ test("opt-in synchronized NDI recall uses captured coordinates instead of native
         throw new Error("native should not run");
       },
     },
-    smoothRunner: async ({ target }) => {
-      calls.push(target);
+    smoothRunner: async ({ preset }) => {
+      calls.push(preset.position);
+      return true;
     },
   });
   const result = await controller.recallPreset({
@@ -117,21 +118,42 @@ test("opt-in synchronized NDI recall uses captured coordinates instead of native
       ndi: { sourceName: "ClearTouch RL500", urlAddress: "192.168.110.145:5961" },
     },
   });
-  assert.equal(result.movement, "synchronized-ndi");
+  assert.equal(result.movement, "coordinated-visca");
   assert.deepEqual(calls, [{ pan: -1091, tilt: -47, zoom: 3619 }]);
   assert.equal(manualStopped, 1);
 });
 
-test("smooth recall requires captured coordinates; never silently triggers native motion", async () => {
+test("coordinated recall uses the native preset when the planner declines before dispatch", async () => {
+  let nativeRecalls = 0;
   const controller = new PtzController({
     config: { transport: "ndi" },
     runner: {
       recallNdiPreset: async () => {
-        throw new Error("native should not run");
+        nativeRecalls++;
+      },
+    },
+    smoothRunner: async () => false,
+  });
+  const result = await controller.recallPreset({
+    mode: "smooth",
+    preset: { id: "pulpit", name: "Pulpit", ndiPreset: 18, position: null },
+    source: { type: "ndi", ndi: { sourceName: "ClearTouch RL500" } },
+  });
+  assert.equal(result.movement, "ndi-preset");
+  assert.equal(nativeRecalls, 1);
+});
+
+test("coordinated recall errors cannot start a second native movement", async () => {
+  let nativeRecalls = 0;
+  const controller = new PtzController({
+    config: { transport: "ndi" },
+    runner: {
+      recallNdiPreset: async () => {
+        nativeRecalls++;
       },
     },
     smoothRunner: async () => {
-      throw new Error("smooth should not run");
+      throw new Error("Could not verify coordinated recall");
     },
   });
   await assert.rejects(
@@ -140,8 +162,9 @@ test("smooth recall requires captured coordinates; never silently triggers nativ
       preset: { id: "pulpit", name: "Pulpit", ndiPreset: 18, position: null },
       source: { type: "ndi", ndi: { sourceName: "ClearTouch RL500" } },
     }),
-    /Capture this preset/,
+    /Could not verify/,
   );
+  assert.equal(nativeRecalls, 0);
 });
 
 test("manual interruption cancels in-flight synchronized motion", async () => {
@@ -162,8 +185,9 @@ test("manual interruption cancels in-flight synchronized motion", async () => {
   });
   // Allow the recall's initial asynchronous manual-stop step to finish.
   await new Promise((resolve) => setImmediate(resolve));
+  const cancelled = assert.rejects(recall, { name: "AbortError" });
   await controller.interruptMotion();
-  await recall;
+  await cancelled;
   assert.ok(release);
 });
 

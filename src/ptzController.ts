@@ -39,7 +39,7 @@ interface PtzRunner {
 }
 
 interface SmoothRunner {
-  (options: { target: PtzPosition; source: VideoSource; signal: AbortSignal }): Promise<void>;
+  (options: { preset: PtzPreset; source: VideoSource; signal: AbortSignal }): Promise<boolean>;
 }
 
 type SocketFactory = () => dgram.Socket;
@@ -80,7 +80,7 @@ export class PtzController {
   declare stopManual: () => Promise<void>;
   declare smoothRunner: SmoothRunner | null;
   private trace: PtzControllerOptions["trace"];
-  private activeSmooth: { abort: AbortController; task: Promise<void> } | null = null;
+  private activeSmooth: { abort: AbortController; task: Promise<boolean> } | null = null;
   private motionGeneration = 0;
 
   constructor({
@@ -156,37 +156,31 @@ export class PtzController {
         throw error;
       }
       const presetIndex = cameraPresetNumber - 1;
-      if (mode === "smooth") {
-        if (!this.smoothRunner)
-          throw Object.assign(new Error("Synchronized motion is not available"), { status: 409 });
-        if (!preset.position)
-          throw Object.assign(
-            new Error(
-              "Capture this preset's current camera position in admin diagnostics before using smooth recall",
-            ),
-            { status: 409 },
-          );
+      if (mode === "smooth" && this.smoothRunner) {
         const abort = new AbortController();
         const task = this.smoothRunner({
-          target: preset.position,
+          preset,
           source: source as VideoSource,
           signal: abort.signal,
         });
         const active = { abort, task };
         this.activeSmooth = active;
+        let handled;
         try {
-          await task;
+          handled = await task;
+          abort.signal.throwIfAborted();
         } finally {
           if (this.activeSmooth === active) this.activeSmooth = null;
         }
-        return {
-          transport,
-          status: "recalled",
-          movement: "synchronized-ndi",
-          sourceName,
-          preset: presetIndex,
-          cameraPreset: cameraPresetNumber,
-        };
+        if (handled)
+          return {
+            transport,
+            status: "recalled",
+            movement: "coordinated-visca",
+            sourceName,
+            preset: presetIndex,
+            cameraPreset: cameraPresetNumber,
+          };
       }
       this.trace?.(source, {
         transport,

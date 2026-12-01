@@ -1,5 +1,4 @@
 import http from "node:http";
-import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { config } from "./config.js";
@@ -10,8 +9,8 @@ import { BroadcastService } from "./broadcastService.js";
 import { IngestManager } from "./ingestManager.js";
 import { RtmpsForwarding } from "./rtmpsForwarding.js";
 import { PtzController } from "./ptzController.js";
-import { rl500PresetMatchTolerance, runSynchronizedMove } from "./smoothPtz.js";
-import { recordZoomCruiseTrial } from "./zoomCruise.js";
+import { rl500PresetMatchTolerance } from "./smoothPtz.js";
+import { moveFinitePtz, verifiedFiniteTarget } from "./finitePtz.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
 import { PtzTrace } from "./ptzTrace.js";
@@ -60,7 +59,6 @@ const manualPtz = new ManualPtz(
       }
     : undefined,
 );
-const zoomBrakingByCamera = new Map<string, Map<number, number>>();
 const ptzController = new PtzController({
   config: config.ptz,
   trace: (source, action) => {
@@ -70,83 +68,37 @@ const ptzController = new PtzController({
       ptzTrace.command(host, ["preset", action.transport, action.preset, action.speed ?? null]);
   },
   stopManual: () => manualPtz.stop(),
-  smoothRunner: async ({ target, source, signal }) => {
-    const host = configuredCameraHost(source);
-    let zoomBraking = zoomBrakingByCamera.get(host);
-    if (!zoomBraking) {
-      zoomBraking = new Map();
-      zoomBrakingByCamera.set(host, zoomBraking);
-    }
-    const owner = "smooth:" + randomUUID();
-    let sequence = 0;
-    const trace = process.env.STEEPLE_PTZ_MOTION_TRACE === "1";
-    const logMotion = (event: string, value?: object) => {
-      if (trace) console.info(JSON.stringify({ event, owner, atMs: performance.now(), value }));
-    };
-    await runSynchronizedMove({
+  smoothRunner: async ({ preset, source, signal }) => {
+    if (process.env.STEEPLE_PTZ_FINITE_RECALL !== "1" || !["choir", "pulpit"].includes(preset.id))
+      return false;
+    const host = traceHost(source);
+    if (!host) return false;
+    const port = config.ptz.ndiFeedbackPort;
+    const read = () => ptzTrace.read(host, { port, timeoutMs: 350 });
+    const start = await read().catch(() => null);
+    signal.throwIfAborted();
+    if (!start) return false;
+    const target = verifiedFiniteTarget(preset, start);
+    if (!target) return false;
+    const second = await read().catch(() => null);
+    signal.throwIfAborted();
+    if (
+      !second ||
+      second.pan !== start.pan ||
+      second.tilt !== start.tilt ||
+      second.zoom !== start.zoom
+    )
+      return false;
+    await moveFinitePtz({
+      host,
+      port,
+      start,
       target,
+      read,
       signal,
-      zoomBraking,
-      zoomCruise: {
-        profile: (direction) => store.getZoomCruise(host, direction),
-        record: (direction, speed) => {
-          try {
-            const profile = recordZoomCruiseTrial(store.getZoomCruise(host, direction), speed);
-            store.saveZoomCruise(host, direction, profile);
-            logMotion("ptz-zoom-cruise", { direction, speed, profile });
-          } catch (error) {
-            console.warn("Could not persist PTZ zoom learning", error);
-          }
-        },
-      },
-      sampleMs: 80,
-      // RL500 fit from timestamped NDI/VISCA traces. The pan and tilt caps
-      // retain headroom above the highest speeds observed in the training set.
-      axisModel: {
-        pan: {
-          positiveRate: 510,
-          negativeRate: 514,
-          deadZone: 0.051,
-          lagSeconds: 0.093,
-          delaySeconds: 0.1,
-          speedLimit: 370,
-        },
-        tilt: {
-          positiveRate: 278,
-          negativeRate: 268,
-          deadZone: 0,
-          lagSeconds: 0.036,
-          delaySeconds: 0.105,
-          speedLimit: 200,
-        },
-        zoom: {
-          positiveRate: 6489,
-          negativeRate: 6861,
-          deadZone: 0,
-          lagSeconds: 0.027,
-          delaySeconds: 0.091,
-          speedLimit: 3500,
-        },
-      },
-      readPosition: async () => {
-        const options = { port: config.ptz.ndiFeedbackPort, timeoutMs: 350 };
-        const position = await ptzTrace.read(host, options).catch((error: unknown) => {
-          if (signal.aborted) throw error;
-          return ptzTrace.read(host, options);
-        });
-        logMotion("ptz-position", position);
-        return position;
-      },
-      sendVelocity: async (velocity) => {
-        logMotion("ptz-velocity-request", velocity);
-        await manualPtz.move(source, owner, { ...velocity, watchdogMs: 1500 }, ++sequence);
-        logMotion("ptz-velocity-dispatched", velocity);
-      },
-      stop: async () => {
-        await manualPtz.stop();
-        logMotion("ptz-stop-dispatched");
-      },
+      trace: (event) => ptzTrace.command(host, event),
     });
+    return true;
   },
 });
 const service = new BroadcastService({ store, mediaBackend, config, ptzController });
