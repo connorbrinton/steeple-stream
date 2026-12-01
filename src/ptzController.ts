@@ -50,6 +50,10 @@ interface PtzControllerOptions {
   runner?: PtzRunner;
   stopManual?: () => Promise<void>;
   smoothRunner?: SmoothRunner;
+  trace?: (
+    source: PtzSource | null | undefined,
+    action: { transport: string; preset: number; speed?: number; host?: string },
+  ) => void;
 }
 
 interface ViscaOptions {
@@ -75,6 +79,7 @@ export class PtzController {
   declare runner: PtzRunner;
   declare stopManual: () => Promise<void>;
   declare smoothRunner: SmoothRunner | null;
+  private trace: PtzControllerOptions["trace"];
   private activeSmooth: { abort: AbortController; task: Promise<void> } | null = null;
   private motionGeneration = 0;
 
@@ -84,12 +89,14 @@ export class PtzController {
     runner = defaultRunner,
     stopManual = async () => {},
     smoothRunner = undefined,
+    trace = undefined,
   }: PtzControllerOptions) {
     this.config = config;
     this.socketFactory = socketFactory;
     this.runner = runner;
     this.stopManual = stopManual;
     this.smoothRunner = smoothRunner ?? null;
+    this.trace = trace;
   }
 
   async interruptMotion(): Promise<void> {
@@ -181,6 +188,11 @@ export class PtzController {
           cameraPreset: cameraPresetNumber,
         };
       }
+      this.trace?.(source, {
+        transport,
+        preset: presetIndex,
+        speed: this.config.ndiPresetSpeed ?? 1,
+      });
       await this.runner.recallNdiPreset({
         helper: this.config.ndiHelper || null,
         sourceName,
@@ -240,6 +252,7 @@ export class PtzController {
         // Cameras without reliable position inquiry use their firmware preset.
       }
     }
+    this.trace?.(source, { transport, preset: presetIndex, host });
     await sendViscaUdp({
       socketFactory: this.socketFactory,
       host,

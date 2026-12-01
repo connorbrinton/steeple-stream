@@ -1,3 +1,4 @@
+import { createInterface } from "node:readline";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import type { VideoSource } from "./domain.js";
@@ -22,6 +23,9 @@ export function cameraVelocity(body: Record<string, unknown>): CameraVelocity {
 }
 
 /** One owner per camera; the helper independently stops on lost heartbeats. */
+type TraceValue = string | number | boolean | null;
+type Trace = (source: VideoSource, event: TraceValue[], at?: number) => void;
+
 export class ManualPtz {
   private child: ChildProcessWithoutNullStreams | null = null;
   private ready: Promise<void> | null = null;
@@ -38,6 +42,7 @@ export class ManualPtz {
       command: string,
       args: string[],
     ) => ChildProcessWithoutNullStreams = spawn,
+    private trace?: Trace,
   ) {}
 
   async move(
@@ -81,6 +86,13 @@ export class ManualPtz {
     if (this.owner !== owner) return;
     if (generation !== this.generation || !this.child)
       throw Object.assign(new Error("Camera control was interrupted"), { status: 409 });
+    this.trace?.(source, [
+      "velocity-request",
+      velocity.pan,
+      velocity.tilt,
+      velocity.zoom,
+      velocity.watchdogMs ?? null,
+    ]);
     this.child.stdin.write(`${JSON.stringify(velocity)}\n`);
     if (!moving) this.owner = "";
   }
@@ -110,11 +122,39 @@ export class ManualPtz {
       source.ndi.sourceName,
       "--url-address",
       source.ndi.urlAddress || "",
+      ...(this.trace && !this.config.ndiHelper ? ["--trace-motion"] : []),
     ]);
     this.child = child;
     this.sourceKey = key;
     child.stdin.on("error", () => {});
-    child.stderr.resume();
+    if (this.trace && !this.config.ndiHelper) {
+      createInterface({ input: child.stderr }).on("line", (line) => {
+        try {
+          const event = JSON.parse(line);
+          if (event.event !== "ndi-ptz-sdk") return;
+          this.trace?.(
+            source,
+            [
+              "ndi-sdk",
+              event.reason,
+              event.ordinal,
+              event.velocity.pan,
+              event.velocity.tilt,
+              event.velocity.zoom,
+              event.zoomBeforeNs,
+              event.zoomAfterNs,
+              event.panAccepted,
+              event.zoomAccepted,
+            ],
+            Number(event.panBeforeNs) / 1e6,
+          );
+        } catch {
+          // Diagnostic output must not affect camera control.
+        }
+      });
+    } else {
+      child.stderr.resume();
+    }
     this.ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         child.stdin.end();

@@ -398,3 +398,31 @@ proxying to MediaMTX. Tokens should expire quickly, apply to one broadcast or
 recording window, and be recorded with viewer/session metrics. Cloudflare WAF
 rate limiting is intentionally deferred until there is real abuse or traffic
 pressure that justifies adding another operational control.
+
+### Camera movement traces
+
+Steeple Stream records PTZ encoder positions for the configured camera
+when VISCA position feedback is available. It keeps the last eight
+readings in memory and starts a trace when the position changes or the
+app dispatches a PTZ command. A short stationary period closes the
+trace. The app observes external preset recalls and manual moves
+through position changes. It has no command metadata for controllers
+outside the app, and movement that begins and ends between inquiries
+can be missed.
+
+Trace chunks are gzip-compressed JSON files in
+`$STEEPLE_DATA_DIR/ptz-traces`. Set `STEEPLE_PTZ_TRACE_DIR` to move
+the directory, or set it to `0` to disable recording. Files include
+encoder positions, inquiry timing, preset dispatches and built-in
+NDI helper command timestamps when available. They contain neither
+video nor operator identity. The recorder writes nothing for idle
+samples. Trace files are retained for later analysis.
+
+Export episodes as newline-delimited JSON with:
+
+```sh
+node scripts/export-ptz-traces.mjs /path/to/ptz-traces
+```
+
+Add `--velocity` to export episodes containing enough timestamped NDI
+SDK commands and position readings for the velocity benchmark.

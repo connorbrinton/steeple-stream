@@ -1,4 +1,6 @@
 import importlib.util
+import io
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
@@ -10,7 +12,7 @@ spec.loader.exec_module(helper)
 
 
 class ManualControlTest(unittest.TestCase):
-    def run_helper(self, chunks, selections, times, raises=None, ndi=None):
+    def run_helper(self, chunks, selections, times, raises=None, ndi=None, trace_motion=False):
         ndi = ndi if ndi is not None else MagicMock()
         receiver = MagicMock()
         receiver.__enter__.return_value = (ndi, "fake-receiver")
@@ -25,9 +27,9 @@ class ManualControlTest(unittest.TestCase):
             stdin.fileno.return_value = 0
             if raises:
                 with self.assertRaises(raises):
-                    helper.manual_control(SimpleNamespace(wait_ms=3000))
+                    helper.manual_control(SimpleNamespace(wait_ms=3000, trace_motion=trace_motion))
             else:
-                helper.manual_control(SimpleNamespace(wait_ms=3000))
+                helper.manual_control(SimpleNamespace(wait_ms=3000, trace_motion=trace_motion))
         return ndi
 
     def test_watchdog(self):
@@ -38,6 +40,21 @@ class ManualControlTest(unittest.TestCase):
         self.assertEqual(calls[1].args, ("fake-receiver", 0, 0))
         self.assertEqual(len(calls), 2)
         self.assertEqual(ndi.NDIlib_recv_ptz_zoom_speed.call_count, 2)
+
+    def test_trace_records_command_and_watchdog_sdk_calls(self):
+        stderr = io.StringIO()
+        with patch.object(helper.sys, "stderr", stderr):
+            self.run_helper([b'{"pan":0,"tilt":0,"zoom":0.2}\n', b''],
+                            [([0], [], []), ([], [], []), ([0], [], [])],
+                            [0, 0.1, 0.8], trace_motion=True)
+        command, watchdog = map(json.loads, stderr.getvalue().splitlines())
+        self.assertEqual((command["reason"], command["ordinal"]), ("command", 1))
+        self.assertEqual(command["velocity"]["zoom"], 0.2)
+        self.assertTrue(command["zoomAccepted"])
+        self.assertLessEqual(int(command["panBeforeNs"]), int(command["zoomBeforeNs"]))
+        self.assertLessEqual(int(command["zoomBeforeNs"]), int(command["zoomAfterNs"]))
+        self.assertEqual((watchdog["reason"], watchdog["ordinal"]), ("watchdog", None))
+        self.assertEqual(watchdog["velocity"]["zoom"], 0)
 
     def test_pan_directions_preserve_tilt_and_zoom(self):
         for pan in (-0.4, 0.4):

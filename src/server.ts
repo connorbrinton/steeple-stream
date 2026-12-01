@@ -14,6 +14,7 @@ import { rl500PresetMatchTolerance, runSynchronizedMove } from "./smoothPtz.js";
 import { recordZoomCruiseTrial } from "./zoomCruise.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
+import { PtzTrace } from "./ptzTrace.js";
 import { ManualPtz, cameraVelocity } from "./manualPtz.js";
 import { parseJson, proxyHttp, sendJson, sendStatic } from "./httpUtils.js";
 import { SourceDiscoveryService } from "./sourceDiscoveryService.js";
@@ -33,10 +34,41 @@ const publicDir = path.resolve(import.meta.dirname, "..", "public");
 const store = new SqliteStore(config.databasePath, { legacyPath: config.storePath });
 const mediamtxManager = new MediaMtxManager(config.mediamtx);
 const mediaBackend = new MediaMtxBackend(config.mediamtx);
-const manualPtz = new ManualPtz(config.ptz);
+const ptzTrace = new PtzTrace(
+  process.env.STEEPLE_PTZ_TRACE_DIR === "0"
+    ? null
+    : process.env.STEEPLE_PTZ_TRACE_DIR || path.join(config.dataDir, "ptz-traces"),
+  readViscaPosition,
+  () => probeRunning,
+);
+function traceHost(source: Parameters<typeof configuredCameraHost>[0]) {
+  try {
+    return config.ptz.host && config.ptz.transport === "visca-udp"
+      ? config.ptz.host
+      : configuredCameraHost(source);
+  } catch {
+    return null;
+  }
+}
+const manualPtz = new ManualPtz(
+  config.ptz,
+  undefined,
+  ptzTrace.enabled
+    ? (source, event, at) => {
+        const host = traceHost(source);
+        if (host) ptzTrace.command(host, event, at);
+      }
+    : undefined,
+);
 const zoomBrakingByCamera = new Map<string, Map<number, number>>();
 const ptzController = new PtzController({
   config: config.ptz,
+  trace: (source, action) => {
+    const host =
+      action.host ?? (source ? traceHost(source as Parameters<typeof traceHost>[0]) : null);
+    if (host)
+      ptzTrace.command(host, ["preset", action.transport, action.preset, action.speed ?? null]);
+  },
   stopManual: () => manualPtz.stop(),
   smoothRunner: async ({ target, source, signal }) => {
     const host = configuredCameraHost(source);
@@ -98,9 +130,9 @@ const ptzController = new PtzController({
       },
       readPosition: async () => {
         const options = { port: config.ptz.ndiFeedbackPort, timeoutMs: 350 };
-        const position = await readViscaPosition(host, options).catch((error: unknown) => {
+        const position = await ptzTrace.read(host, options).catch((error: unknown) => {
           if (signal.aborted) throw error;
-          return readViscaPosition(host, options);
+          return ptzTrace.read(host, options);
         });
         logMotion("ptz-position", position);
         return position;
@@ -154,7 +186,7 @@ const presetCaptureBatch = new PresetCaptureBatch({
     const host = configuredCameraHost(source);
     return {
       presets: state.ptz.presets,
-      readPosition: () => readViscaPosition(host, { port: config.ptz.ndiFeedbackPort }),
+      readPosition: () => ptzTrace.read(host, { port: config.ptz.ndiFeedbackPort }),
     };
   },
   recall: async (id, actor) => {
@@ -198,29 +230,34 @@ setInterval(() => {
 }, 2000).unref();
 
 async function pollCurrentCameraPreset() {
-  if (presetCaptureBatch.active || probeRunning) return null;
   const state = await store.read();
-  if (!state.ptz.presets.some(({ position }) => position)) return null;
-  let presetId: string | null = null;
-  try {
-    const host = configuredCameraHost(state.cameraControlSource || state.source);
+  const host = traceHost(state.cameraControlSource || state.source);
+  ptzTrace.watch(host, config.ptz.ndiFeedbackPort);
+  if (
+    !host ||
+    presetCaptureBatch.active ||
+    probeRunning ||
+    !state.ptz.presets.some(({ position }) => position)
+  )
+    return null;
+  let position = ptzTrace.stablePosition(host);
+  if (!ptzTrace.enabled) {
     const options = { port: config.ptz.ndiFeedbackPort };
     const first = await readViscaPosition(host, options);
     const second = await readViscaPosition(host, options);
-    if (first.pan === second.pan && first.tilt === second.tilt && first.zoom === second.zoom) {
-      const matches = state.ptz.presets.filter(
-        ({ position }) =>
-          position &&
-          Math.abs(position.pan - second.pan) <= rl500PresetMatchTolerance.pan &&
-          Math.abs(position.tilt - second.tilt) <= rl500PresetMatchTolerance.tilt &&
-          Math.abs(position.zoom - second.zoom) <= rl500PresetMatchTolerance.zoom,
-      );
-      if (matches.length === 1) presetId = matches[0]!.id;
-    }
-  } catch {
-    // Feedback can be unavailable on cameras without VISCA support.
+    if (first.pan === second.pan && first.tilt === second.tilt && first.zoom === second.zoom)
+      position = second;
   }
-  return presetId;
+  if (!position) return null;
+  const { pan, tilt, zoom } = position;
+  const matches = state.ptz.presets.filter(
+    ({ position: target }) =>
+      target &&
+      Math.abs(target.pan - pan) <= rl500PresetMatchTolerance.pan &&
+      Math.abs(target.tilt - tilt) <= rl500PresetMatchTolerance.tilt &&
+      Math.abs(target.zoom - zoom) <= rl500PresetMatchTolerance.zoom,
+  );
+  return matches.length === 1 ? matches[0]!.id : null;
 }
 let lastProbeAt = 0;
 
@@ -270,6 +307,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     server.close();
     await ptzController.interruptMotion();
     await manualPtz.stop();
+    await ptzTrace.close();
     await ingestManager.stop();
     await rtmpsForwarding.stop();
     sourceDiscovery.stop();

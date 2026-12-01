@@ -50,6 +50,7 @@ def main():
     manual.add_argument("--source", required=True)
     manual.add_argument("--url-address", default="")
     manual.add_argument("--wait-ms", default=3000, type=int)
+    manual.add_argument("--trace-motion", action="store_true")
     args = parser.parse_args()
 
     if args.command == "recall-preset":
@@ -64,12 +65,14 @@ def manual_control(args):
     def terminate(_signal, _frame):
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, terminate)
+    dispatch = traced_dispatch if args.trace_motion else dispatch_velocity
     with ndi_receiver(args) as (ndi, recv):
         wait_for_ptz_support(ndi, recv, args.wait_ms)
         print("ready", flush=True)
         moving = False
         deadline = 0
         buffered = b""
+        ordinal = 0
         try:
             while True:
                 readable, _, _ = select.select([sys.stdin], [], [], 0.05)
@@ -90,10 +93,8 @@ def manual_control(args):
                         # A command can partially succeed. Retain responsibility for
                         # stopping until both axes and zoom have accepted zero speed.
                         moving = moving or any(speeds)
-                        # UI/API pan is positive right; NDI pan speed is positive left.
-                        pan_ok = ndi.NDIlib_recv_ptz_pan_tilt_speed(recv, -pan, tilt)
-                        zoom_ok = ndi.NDIlib_recv_ptz_zoom_speed(recv, zoom)
-                        if not pan_ok or not zoom_ok:
+                        ordinal += 1
+                        if not dispatch(ndi, recv, pan, tilt, zoom, "command", ordinal):
                             raise RuntimeError("NDI manual movement failed")
                         moving = any(speeds)
                         watchdog_ms = command.get("watchdogMs", 750)
@@ -102,18 +103,43 @@ def manual_control(args):
                             raise ValueError("Invalid camera watchdog interval")
                         deadline = time.monotonic() + watchdog_ms / 1000
                 if moving and time.monotonic() >= deadline:
-                    stop_motion(ndi, recv)
+                    stop_motion(dispatch, ndi, recv, "watchdog")
                     moving = False
         finally:
             if moving:
-                stop_motion(ndi, recv)
+                stop_motion(dispatch, ndi, recv, "cleanup")
             settle_after_send(ndi, recv, 150)
 
 
-def stop_motion(ndi, recv):
-    pan_ok = ndi.NDIlib_recv_ptz_pan_tilt_speed(recv, 0, 0)
-    zoom_ok = ndi.NDIlib_recv_ptz_zoom_speed(recv, 0)
-    if not pan_ok or not zoom_ok:
+def dispatch_velocity(ndi, recv, pan, tilt, zoom, _reason, _ordinal):
+    # UI/API pan is positive right; NDI pan speed is positive left.
+    pan_ok = ndi.NDIlib_recv_ptz_pan_tilt_speed(recv, -pan, tilt)
+    zoom_ok = ndi.NDIlib_recv_ptz_zoom_speed(recv, zoom)
+    return pan_ok and zoom_ok
+
+
+def traced_dispatch(ndi, recv, pan, tilt, zoom, reason, ordinal):
+    pan_before = time.monotonic_ns()
+    pan_ok = ndi.NDIlib_recv_ptz_pan_tilt_speed(recv, -pan, tilt)
+    zoom_before = time.monotonic_ns()
+    zoom_ok = ndi.NDIlib_recv_ptz_zoom_speed(recv, zoom)
+    zoom_after = time.monotonic_ns()
+    print(json.dumps({
+        "event": "ndi-ptz-sdk",
+        "reason": reason,
+        "ordinal": ordinal,
+        "velocity": {"pan": pan, "tilt": tilt, "zoom": zoom},
+        "panBeforeNs": str(pan_before),
+        "zoomBeforeNs": str(zoom_before),
+        "zoomAfterNs": str(zoom_after),
+        "panAccepted": bool(pan_ok),
+        "zoomAccepted": bool(zoom_ok),
+    }), file=sys.stderr, flush=True)
+    return pan_ok and zoom_ok
+
+
+def stop_motion(dispatch, ndi, recv, reason):
+    if not dispatch(ndi, recv, 0, 0, 0, reason, None):
         raise RuntimeError("NDI manual stop failed")
 
 
