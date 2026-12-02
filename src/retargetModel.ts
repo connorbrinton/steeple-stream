@@ -1,4 +1,10 @@
 import type { PtzPosition } from "./domain.js";
+import {
+  framingPath,
+  timedFramingPath,
+  type Frame,
+  type FramingProjection,
+} from "./framingPath.js";
 
 const axes = ["pan", "tilt", "zoom"] as const;
 // RL500 finite-move identification, fitted independently of retarget trials.
@@ -28,11 +34,14 @@ export function forecastRetarget(
   target: PtzPosition,
   schedule: Schedule,
   activeSpeeds?: readonly [number, number],
+  projection?: FramingProjection,
+  referenceDuration?: number,
 ) {
   let arrival = 0;
   let acceleration = 0;
   let jerk = 0;
   const tracks: number[][] = [];
+  const positions: number[][] = [];
   const changePanTilt = target.pan !== previous.pan || target.tilt !== previous.tilt;
   const changeZoom = target.zoom !== previous.zoom;
   for (const [i, axis] of axes.entries()) {
@@ -52,6 +61,7 @@ export function forecastRetarget(
     let lastOutside = 0;
     const travel = target[axis] - p;
     const progress: number[] = [];
+    const position: number[] = [];
     for (let t = 0; t < 9; t += dt) {
       const ongoing = t < launch || !(i === 2 ? changeZoom : changePanTilt);
       const destination = ongoing ? previous[axis] : target[axis];
@@ -73,12 +83,14 @@ export function forecastRetarget(
       a = nextAcceleration;
       v = updated;
       if (Math.abs(p - target[axis]) > usable[i]!) lastOutside = t + dt;
+      if (projection) position.push(p);
       if (Math.abs(travel) > usable[i]!)
         progress.push(Math.min(1, Math.max(0, (p - pose[axis]) / travel)));
     }
     if (lastOutside > 8.9) return null;
     arrival = Math.max(arrival, lastOutside);
     if (progress.length) tracks.push(progress);
+    if (projection) positions.push(position);
   }
   let peakGap = 0;
   let cumulativeGap = 0;
@@ -89,11 +101,58 @@ export function forecastRetarget(
     cumulativeGap += gap * dt;
     incomplete += (1 - shared) * dt;
   }
-  return { schedule, arrival, acceleration, jerk, peakGap, cumulativeGap, incomplete };
+  let framing;
+  if (projection) {
+    const from = projection.project(pose);
+    const to = projection.project(target);
+    const geometry = framingPath(from, to);
+    const extrapolated = projection.project({
+      pan: pose.pan + dt * velocity.pan,
+      tilt: pose.tilt + dt * velocity.tilt,
+      zoom: pose.zoom + dt * velocity.zoom,
+    });
+    const frameVelocity: Frame = [
+      (extrapolated[0] - from[0]) / dt,
+      (extrapolated[1] - from[1]) / dt,
+      (extrapolated[2] - from[2]) / dt,
+      (extrapolated[3] - from[3]) / dt,
+    ];
+    const duration = Math.max(dt, referenceDuration ?? arrival);
+    const timed = timedFramingPath(from, to, duration, frameVelocity);
+    let peakEdgeError = 0;
+    let peakVisibilityError = 0;
+    let peakTimedError = 0;
+    let sumSquared = 0;
+    // Score through the same elapsed interval for each candidate on this move.
+    // The extra half-second also scores schedules that arrive behind the reference.
+    const count = Math.min(positions[0]!.length, Math.ceil((duration + 0.5) / dt));
+    for (let i = 0; i < count; i++) {
+      const sample = { pan: positions[0]![i]!, tilt: positions[1]![i]!, zoom: positions[2]![i]! };
+      const frame = projection.project(sample);
+      const { edgeError, visibilityError } = geometry(frame);
+      const { peak, squared } = timed(frame, (i + 1) * dt);
+      peakEdgeError = Math.max(peakEdgeError, edgeError);
+      peakVisibilityError = Math.max(peakVisibilityError, visibilityError);
+      peakTimedError = Math.max(peakTimedError, peak);
+      sumSquared += squared;
+    }
+    framing = {
+      peakEdgeError,
+      peakVisibilityError,
+      peakTimedError,
+      rmsTimedError: Math.sqrt(sumSquared / count),
+    };
+  }
+  return { schedule, arrival, acceleration, jerk, peakGap, cumulativeGap, incomplete, framing };
 }
 
 function cost(choice: NonNullable<ReturnType<typeof forecastRetarget>>) {
   return choice.incomplete + choice.cumulativeGap + 0.025 * Math.log1p(choice.jerk);
+}
+
+function framingCost(choice: NonNullable<ReturnType<typeof forecastRetarget>>) {
+  const framing = choice.framing!;
+  return framing.rmsTimedError + 0.5 * framing.peakTimedError;
 }
 
 export function selectReplacement(
@@ -102,11 +161,24 @@ export function selectReplacement(
   previous: PtzPosition,
   target: PtzPosition,
   activeSpeeds?: readonly [number, number],
+  projection?: FramingProjection,
 ): Schedule {
+  const framing =
+    projection?.covers(pose) && projection.covers(target) && projection.covers(previous)
+      ? projection
+      : undefined;
+  const baseline = framing
+    ? selectReplacement(pose, velocity, previous, target, activeSpeeds)
+    : undefined;
+  const baselineArrival = baseline
+    ? forecastRetarget(pose, velocity, previous, target, baseline, activeSpeeds)?.arrival
+    : undefined;
+  const duration = baselineArrival === undefined ? undefined : baselineArrival + 0.125;
   const choices: NonNullable<ReturnType<typeof forecastRetarget>>[] = [];
-  for (const pan of [1, 3, 4, 5, 6, 9, 12, 16, 20]) {
+  const offsets = framing ? [-125, -50, 50, 125] : [-250, -125, -50, 50, 125, 250];
+  for (const pan of framing ? [1, 3, 4, 5, 6, 7, 9, 12, 16, 20] : [1, 3, 4, 5, 6, 9, 12, 16, 20]) {
     for (const tilt of [1, 2, 3, 6]) {
-      for (const offset of [-250, -125, -50, 50, 125, 250]) {
+      for (const offset of offsets) {
         const choice = forecastRetarget(
           pose,
           velocity,
@@ -114,6 +186,8 @@ export function selectReplacement(
           target,
           [pan, tilt, offset],
           activeSpeeds,
+          framing,
+          duration,
         );
         if (choice) choices.push(choice);
       }
@@ -123,6 +197,26 @@ export function selectReplacement(
   const reasonable = choices.filter(
     (choice) => choice.arrival <= fastest + Math.max(0.5, fastest * 0.25),
   );
+  if (framing) {
+    const baselineForecast =
+      baseline &&
+      forecastRetarget(pose, velocity, previous, target, baseline, activeSpeeds, framing, duration);
+    const alternatives = baselineForecast
+      ? [
+          ...reasonable.filter((choice) => choice.arrival <= baselineForecast.arrival + 0.25),
+          baselineForecast,
+        ]
+      : reasonable;
+    return (
+      alternatives.toSorted(
+        (a, b) =>
+          framingCost(a) - framingCost(b) ||
+          a.framing!.peakVisibilityError - b.framing!.peakVisibilityError ||
+          a.jerk - b.jerk ||
+          a.arrival - b.arrival,
+      )[0]?.schedule ?? [12, 6, 50]
+    );
+  }
   const coordinated = reasonable.filter((choice) => choice.peakGap <= 0.25);
   const bestGap = Math.min(...reasonable.map((choice) => choice.peakGap));
   const candidates = coordinated.length

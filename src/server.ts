@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -17,6 +18,7 @@ import {
   verifiedFinitePlan,
 } from "./finitePtz.js";
 import { rl500Presets } from "./rl500Schedules.js";
+import { FramingProjection } from "./framingPath.js";
 import { selectReplacement } from "./retargetModel.js";
 import { RetargetRecall } from "./retargetRecall.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
@@ -74,6 +76,11 @@ const manualPtz = new ManualPtz(
 );
 const retargetCamera =
   finiteCameraHost && process.env.STEEPLE_PTZ_RETARGET === "1" ? finiteCameraHost : null;
+const framingCalibrationFile = process.env.STEEPLE_PTZ_FRAMING_CALIBRATION;
+const framingProjection =
+  retargetCamera && framingCalibrationFile
+    ? new FramingProjection(JSON.parse(readFileSync(framingCalibrationFile, "utf8")))
+    : undefined;
 const retarget = retargetCamera
   ? new RetargetRecall(
       async () => {
@@ -102,9 +109,17 @@ const retarget = retargetCamera
             start,
           );
         return verified
-          ? selectReplacement(start, { pan: 0, tilt: 0, zoom: 0 }, start, target)
+          ? selectReplacement(
+              start,
+              { pan: 0, tilt: 0, zoom: 0 },
+              start,
+              target,
+              undefined,
+              framingProjection,
+            )
           : null;
       },
+      framingProjection,
     )
   : null;
 const ptzController = new PtzController({

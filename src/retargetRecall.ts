@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { PtzPosition } from "./domain.js";
+import type { FramingProjection } from "./framingPath.js";
 import { selectReplacement } from "./retargetModel.js";
 
 type Result = "recalled" | "superseded" | null;
@@ -30,6 +31,7 @@ export class RetargetRecall {
       start: PtzPosition,
       target: PtzPosition,
     ) => readonly [number, number, number] | null,
+    private projection?: FramingProjection,
   ) {}
 
   recall(target: PtzPosition): Promise<Result> {
@@ -105,7 +107,14 @@ export class RetargetRecall {
           dispatched = job;
           if (job) {
             const schedule = sent
-              ? selectReplacement(pose, velocity, expected, job.target, activeSpeeds)
+              ? selectReplacement(
+                  pose,
+                  velocity,
+                  expected,
+                  job.target,
+                  activeSpeeds,
+                  this.projection,
+                )
               : this.initialSchedule(pose, job.target);
             if (!schedule) {
               job.finish(null);

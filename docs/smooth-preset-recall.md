@@ -50,3 +50,59 @@ particular saved position or the automatic process cannot confirm it.
 - The Broadcaster view provides a **Stop Camera Motion** button. A new preset or manual movement also interrupts an in-flight smooth transition. We never automatically fall back to a firmware recall **after smooth movement has started**, which could otherwise cause an unintended fast movement.
 - Feedback is provided by the VISCA UDP 1259 endpoint. If another camera uses a different port, set `STEEPLE_NDI_PTZ_FEEDBACK_PORT` to its raw VISCA port.
 - The basic capture/readout path is supported by the current VISCA probe; velocity-control response, physical arrival accuracy, easing and interruption still require RL500 testing before enabling by default.
+
+### Image-space framing prototype
+
+The optional framing objective places each shot in a common reference
+coordinate system. It interpolates all four rectangle edges on one
+eased timeline. A shared endpoint edge remains fixed on that reference
+path. Every candidate uses the same reference duration for the move.
+The planner minimizes RMS and peak error to the reference frame at
+each instant. A mid-move redirect carries the measured component of
+velocity along the new frame path into the easing curve.
+
+To enable the prototype for the configured retarget camera, set
+`STEEPLE_PTZ_FRAMING_CALIBRATION` to the path of a JSON calibration.
+The file contains `panPerUnit` and `tiltPerUnit` as signed changes in
+reference coordinates per encoder step, `aspectRatio` as width divided
+by height, and `zoomSamples` as an array of `{zoom, width}` measurements.
+With `wideFocalLength` supplied, widths and focal length use the same
+normalized reference units and the signed center coefficients are in
+radians per encoder unit. The forecast converts widths to angular
+fields of view. Use `panRange` and `tiltRange` arrays to limit the
+model to covered encoder ranges. Without the focal length, the
+coefficients and widths use one common linear coordinate system. To derive the widths, register clips at several zoom settings
+to a wide reference using fixed landmarks, then read VISCA zoom at
+those settings. Estimate the center scale using small pan-only and
+tilt-only moves at fixed zoom. Include the full operating zoom range.
+
+This is a separable projection approximation. It does not account
+for perspective changes across a wide pan, lens distortion or
+scene depth, so check its predicted edge positions against actual
+frames. The ideal path can be inverted to intermediate camera poses.
+The prototype still executes one finite destination per command
+group. The planner admits framing schedules up to 250 ms slower in the model than
+the shared-progress baseline. If the current pose or either
+destination is outside the calibration range, the existing
+shared-axis objective is used.
+
+The stake center calibration used stationary, verified VISCA
+readings and directly captured RTSP frames. Optical zoom boundaries
+were registered at eight calibrated positions. Two withheld
+positions differed by 0.45% and 2.07% in horizontal width. A
+withheld Chapel frame predicted its center within 0.08° horizontally
+and 0.68° vertically. The independently registered Chapel and
+Pulpit frames placed their left edges within 0.14° of each other.
+The geometry is limited to the measured pan and tilt corridor
+around those views. The application uses the existing recall
+objective elsewhere.
+
+In two prospective Chapel-to-Pulpit trials with the final schedule,
+the left edge moved 1.93–2.36° outside the endpoint edge band,
+compared with 5.32–5.55° across two current-planner runs. The
+calibrated projection kept the Pulpit center inside the sampled
+frames. Arrival was 3.59–3.67 s compared with 3.52–3.61 s. These
+in-motion scores project encoder readings through the calibrated
+geometry. The endpoint edge measurements came from registered
+camera frames. The reverse move retained the current schedule
+after a slower framing candidate failed to improve anchoring.
