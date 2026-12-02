@@ -1590,6 +1590,13 @@ video {
   height: max(var(--preview-min-height), calc(var(--preview-height) - var(--preview-scroll, 0px)));
 }
 
+.broadcaster-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.25em;
+  padding: 0.5rem 1.25rem 1.25rem;
+}
+
 .diagnostics-link {
   color: inherit;
   font: inherit;
