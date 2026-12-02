@@ -1,6 +1,7 @@
 import dgram from "node:dgram";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { PtzPosition, PtzPreset } from "./domain.js";
+import type { RetargetHardware } from "./retargetRecall.js";
 import { rl500Presets, rl500Schedules } from "./rl500Schedules.js";
 
 const axes = ["pan", "tilt", "zoom"] as const;
@@ -138,4 +139,62 @@ export async function moveFinitePtz({
   } finally {
     socket.close();
   }
+}
+
+export function calibratedDestination(preset: PtzPreset): PtzPosition | null {
+  const stored = preset.position;
+  return stored
+    ? (rl500Presets.find(
+        (p) =>
+          p.id === preset.id &&
+          p.number === preset.ndiPreset &&
+          near(stored, p.position, entryTolerance),
+      )?.position ?? null)
+    : null;
+}
+
+export function openRetargetHardware(
+  host: string,
+  port: number,
+  read: () => Promise<PtzPosition>,
+  trace: (event: Event) => void,
+): RetargetHardware {
+  const socket = dgram.createSocket("udp4");
+  let failure: Error | undefined;
+  socket.on("error", (error) => {
+    failure = error;
+  });
+  socket.on("message", (reply, remote) => {
+    if (
+      remote.address === host &&
+      remote.port === port &&
+      reply[0] === 0x90 &&
+      (reply[1]! & 0xf0) === 0x60
+    )
+      failure = new Error("Camera rejected a VISCA positioning command");
+  });
+  return {
+    read,
+    async send(group, target, [pan, tilt]) {
+      if (failure) throw failure;
+      const packet =
+        group === "zoom"
+          ? [0x81, 1, 4, 0x47, ...nibbles(target.zoom), 0xff]
+          : [0x81, 1, 6, 2, pan, tilt, ...nibbles(target.pan), ...nibbles(target.tilt), 0xff];
+      trace(
+        group === "zoom"
+          ? ["visca-zoom", target.zoom]
+          : ["visca-pan-tilt", target.pan, target.tilt, pan, tilt],
+      );
+      await new Promise<void>((resolve, reject) =>
+        socket.send(Buffer.from(packet), port, host, (error) =>
+          error ? reject(error) : resolve(),
+        ),
+      );
+      if (failure) throw failure;
+    },
+    close() {
+      socket.close();
+    },
+  };
 }

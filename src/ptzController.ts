@@ -50,6 +50,13 @@ interface PtzControllerOptions {
   runner?: PtzRunner;
   stopManual?: () => Promise<void>;
   smoothRunner?: SmoothRunner;
+  retarget?: {
+    recall(
+      preset: PtzPreset,
+      source: VideoSource,
+    ): Promise<"recalled" | "superseded" | null> | null;
+    interrupt(): Promise<void>;
+  };
   trace?: (
     source: PtzSource | null | undefined,
     action: { transport: string; preset: number; speed?: number; host?: string },
@@ -79,6 +86,7 @@ export class PtzController {
   declare runner: PtzRunner;
   declare stopManual: () => Promise<void>;
   declare smoothRunner: SmoothRunner | null;
+  private retarget: PtzControllerOptions["retarget"];
   private trace: PtzControllerOptions["trace"];
   private activeSmooth: { abort: AbortController; task: Promise<boolean> } | null = null;
   private motionGeneration = 0;
@@ -89,6 +97,7 @@ export class PtzController {
     runner = defaultRunner,
     stopManual = async () => {},
     smoothRunner = undefined,
+    retarget,
     trace = undefined,
   }: PtzControllerOptions) {
     this.config = config;
@@ -97,10 +106,12 @@ export class PtzController {
     this.stopManual = stopManual;
     this.smoothRunner = smoothRunner ?? null;
     this.trace = trace;
+    this.retarget = retarget;
   }
 
   async interruptMotion(): Promise<void> {
     this.motionGeneration++;
+    await this.retarget?.interrupt();
     await this.cancelSmooth();
   }
 
@@ -121,6 +132,23 @@ export class PtzController {
     mode?: "native" | "smooth";
   }) {
     const generation = ++this.motionGeneration;
+    const replacement =
+      mode === "smooth" && this.config.transport === "ndi" && source?.type === "ndi"
+        ? this.retarget?.recall(preset, source as VideoSource)
+        : null;
+    if (replacement) {
+      const result = await replacement;
+      if (result)
+        return {
+          transport: "ndi",
+          status: result,
+          movement: "coordinated-visca",
+          cameraPreset: preset.ndiPreset,
+        };
+    } else if (this.retarget) {
+      await this.retarget.interrupt();
+    }
+
     await this.cancelSmooth();
     await this.stopManual();
     if (generation !== this.motionGeneration)

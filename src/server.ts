@@ -10,7 +10,14 @@ import { IngestManager } from "./ingestManager.js";
 import { RtmpsForwarding } from "./rtmpsForwarding.js";
 import { PtzController } from "./ptzController.js";
 import { rl500PresetMatchTolerance } from "./smoothPtz.js";
-import { moveFinitePtz, verifiedFinitePlan } from "./finitePtz.js";
+import {
+  calibratedDestination,
+  moveFinitePtz,
+  openRetargetHardware,
+  verifiedFinitePlan,
+} from "./finitePtz.js";
+import { rl500Presets } from "./rl500Schedules.js";
+import { RetargetRecall } from "./retargetRecall.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { PassivePresetLearning } from "./passivePresetLearning.js";
 import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
@@ -64,8 +71,58 @@ const manualPtz = new ManualPtz(
       }
     : undefined,
 );
+const retargetCamera =
+  finiteCameraHost && process.env.STEEPLE_PTZ_RETARGET === "1" ? finiteCameraHost : null;
+const retarget = retargetCamera
+  ? new RetargetRecall(
+      async () => {
+        await manualPtz.stop();
+        const port = config.ptz.ndiFeedbackPort;
+        return openRetargetHardware(
+          retargetCamera,
+          port,
+          () => ptzTrace.read(retargetCamera, { port, timeoutMs: 220 }),
+          (event) => ptzTrace.command(retargetCamera, event),
+        );
+      },
+      (start, target) => {
+        const preset = rl500Presets.find((entry) => entry.position === target);
+        return preset
+          ? (verifiedFinitePlan(
+              {
+                id: preset.id,
+                name: preset.id,
+                group: "",
+                protocol: "ndi",
+                ndiPreset: preset.number,
+                position: target,
+              },
+              start,
+            )?.schedule ?? null)
+          : null;
+      },
+    )
+  : null;
 const ptzController = new PtzController({
   config: config.ptz,
+  retarget: retarget
+    ? {
+        recall: (preset, source) => {
+          const target =
+            traceHost(source) === retargetCamera ? calibratedDestination(preset) : null;
+          if (!target || !retargetCamera) return null;
+          ptzTrace.command(retargetCamera, [
+            "retarget-request",
+            preset.id,
+            target.pan,
+            target.tilt,
+            target.zoom,
+          ]);
+          return retarget.recall(target);
+        },
+        interrupt: () => retarget.interrupt(),
+      }
+    : undefined,
   trace: (source, action) => {
     const host =
       action.host ?? (source ? traceHost(source as Parameters<typeof traceHost>[0]) : null);
@@ -75,7 +132,7 @@ const ptzController = new PtzController({
   stopManual: () => manualPtz.stop(),
   smoothRunner: async ({ preset, source, signal }) => {
     const host = traceHost(source);
-    if (!host || host !== finiteCameraHost) return false;
+    if (retarget || !host || host !== finiteCameraHost) return false;
     const port = config.ptz.ndiFeedbackPort;
     const read = () => ptzTrace.read(host, { port, timeoutMs: 350 });
     const start = await read().catch(() => null);
@@ -167,7 +224,7 @@ let currentCameraPreset: string | null = null;
 let positionPollRunning = false;
 let presetRecallsRunning = 0;
 let presetRecallGeneration = 0;
-const recallResults = new Map<string, { email: string; error: string | null }>();
+const recallResults = new Map<string, { email: string; error: string | null; status: string }>();
 async function recallOperatorPreset(
   presetId: string,
   actor: Actor,
@@ -445,7 +502,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const result = recallResults.get(operationId);
       if (result && result.email === actor.email)
         res.write(
-          `event: preset-recall-result\ndata: ${JSON.stringify({ operationId, error: result.error })}\n\n`,
+          `event: preset-recall-result\ndata: ${JSON.stringify({ operationId, error: result.error, status: result.status })}\n\n`,
         );
     };
     coordinator.on("changed", stateListener);
@@ -801,7 +858,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const actor = auth.authorize(req, "operator");
     const result = recallResults.get(recallStatus[1]!);
     if (result && result.email === actor.email) {
-      sendJson(res, 200, { error: result.error });
+      sendJson(res, 200, { error: result.error, status: result.status });
     } else {
       res.writeHead(204, { "cache-control": "no-store" });
       res.end();
@@ -834,14 +891,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       },
     );
     if (typeof operationId === "string") {
-      const finish = (error: string | null) => {
-        recallResults.set(operationId, { email: actor.email, error });
+      const finish = (status: string, error: string | null) => {
+        recallResults.set(operationId, { email: actor.email, error, status });
         if (recallResults.size > 32) recallResults.delete(recallResults.keys().next().value!);
         coordinator.emit("preset-recall-result", operationId);
       };
       void recall.then(
-        () => finish(null),
-        (error: unknown) => finish(asError(error).message),
+        (result) => finish(result.transport.status, null),
+        (error: unknown) => finish("failed", asError(error).message),
       );
       sendJson(res, 202, { operationId });
       return;
