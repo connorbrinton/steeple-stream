@@ -569,6 +569,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       coordinator.off("camera-preset-changed", sendCameraPreset);
       coordinator.off("preset-recall-result", sendRecallResult);
     });
+    res.write(
+      `event: version\ndata: ${JSON.stringify({ commit: process.env.STEEPLE_BUILD_COMMIT || "development" })}\n\n`,
+    );
     sendCameraPreset();
     for (const operationId of recallResults.keys()) sendRecallResult(operationId);
     await sendState();

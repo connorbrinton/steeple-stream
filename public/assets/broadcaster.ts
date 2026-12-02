@@ -532,6 +532,8 @@ document.querySelector("#preview-play")!.addEventListener("click", requestPrevie
 if (window.SteepleEarlyPlay?.requested) requestPreview();
 
 /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
+let checkForUpdate = () => {};
+
 async function connect() {
   if (sessionPending || sessionReady) return;
   sessionPending = true;
@@ -553,6 +555,10 @@ async function connect() {
     void refreshRtmps(true);
 
     const events = new EventSource("/api/events");
+    events.addEventListener("version", (event) => {
+      const { commit } = JSON.parse(event.data);
+      if (typeof commit === "string" && commit !== clientCommit) checkForUpdate();
+    });
     events.addEventListener("preset-recall-result", (event) => {
       const { operationId, error } = JSON.parse(event.data);
       const pending = pendingSmoothRecall;
@@ -836,7 +842,7 @@ async function registerOfflineShell() {
     checkInstalledWorker();
 
     // Update checks must never delay app startup or interrupt the operator.
-    const checkForUpdate = () => {
+    checkForUpdate = () => {
       void registration.update().catch(console.warn);
       void checkUpdateReady();
     };
@@ -847,7 +853,7 @@ async function registerOfflineShell() {
       () => {
         if (!document.hidden && navigator.onLine) checkForUpdate();
       },
-      20_000,
+      5 * 60 * 1000,
     );
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) checkForUpdate();

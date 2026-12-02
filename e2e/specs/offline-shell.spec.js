@@ -110,18 +110,39 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
   await expect(page.locator("#diagnostics-dialog")).toBeHidden();
 });
 
-test("a background update offers an operator-controlled refresh", async ({ page }) => {
+test("fallback polling offers an operator-controlled refresh", async ({ page }) => {
   await page.clock.install();
   await waitForCachedShell(page);
   const refresh = page.getByRole("button", { name: "Refresh for new version" });
   await expect(refresh).toBeHidden();
   const initialCommit = await page.locator("#app-revision").textContent();
   await page.request.post("/fixture/worker-update");
-  await page.clock.fastForward(20_000);
+  await page.clock.fastForward(5 * 60 * 1000);
   await expect(refresh).toBeVisible();
   await expect(page.locator("#app-revision")).toHaveText(initialCommit);
   await refresh.click();
   await expect(page.locator("#app-revision")).not.toHaveText(initialCommit);
   await expect(refresh).toBeHidden();
   await expect(page.getByRole("button", { name: "Play camera preview" })).toBeVisible();
+});
+
+test("a reconnected event stream offers one refresh without waiting for polling", async ({
+  page,
+}) => {
+  await page.request.post("/fixture/worker-events");
+  const initialStream = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/events" && response.ok(),
+  );
+  await waitForCachedShell(page);
+  await initialStream;
+  const refresh = page.getByRole("button", { name: "Refresh for new version" });
+  await expect(refresh).toBeHidden();
+  const initialCommit = await page.locator("#diag-ui-commit").textContent();
+
+  await page.request.post("/fixture/worker-update");
+  await expect(refresh).toBeVisible({ timeout: 8000 });
+  await expect(page.locator("#diag-ui-commit")).toHaveText(initialCommit);
+  await refresh.click();
+  await expect(page.locator("#diag-ui-commit")).not.toHaveText(initialCommit);
+  await expect(refresh).toBeHidden();
 });

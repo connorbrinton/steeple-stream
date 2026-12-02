@@ -59,6 +59,8 @@ const broadcasterState = {
 };
 let shuttingDown = false;
 let workerRevision = 0;
+let workerEventsEnabled = false;
+const workerEventStreams = new Set();
 const baseCommit = process.env.STEEPLE_BUILD_COMMIT || process.env.GITHUB_SHA || "development";
 const currentCommit = () =>
   workerRevision ? workerRevision.toString(16).padStart(40, "0") : baseCommit;
@@ -206,8 +208,15 @@ server = http.createServer(async (req, res) => {
       res.end("ready");
       return;
     }
+    if (req.method === "POST" && url.pathname === "/fixture/worker-events") {
+      workerEventsEnabled = true;
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/fixture/worker-update") {
       workerRevision++;
+      for (const stream of workerEventStreams) stream.end();
       res.writeHead(204);
       res.end();
       return;
@@ -295,6 +304,15 @@ server = http.createServer(async (req, res) => {
       return;
     }
     if (url.pathname === "/api/events") {
+      if (workerEventsEnabled) {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+        res.write(
+          `retry: 100\nevent: version\ndata: ${JSON.stringify({ commit: currentCommit() })}\n\n`,
+        );
+        workerEventStreams.add(res);
+        res.on("close", () => workerEventStreams.delete(res));
+        return;
+      }
       res.writeHead(204);
       res.end();
       return;
