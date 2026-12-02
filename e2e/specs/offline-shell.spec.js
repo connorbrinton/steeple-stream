@@ -111,14 +111,13 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
 });
 
 test("a background update offers an operator-controlled refresh", async ({ page }) => {
+  await page.clock.install();
   await waitForCachedShell(page);
   const refresh = page.getByRole("button", { name: "Refresh for new version" });
   await expect(refresh).toBeHidden();
   const initialCommit = await page.locator("#app-revision").textContent();
   await page.request.post("/fixture/worker-update");
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event("online"));
-  });
+  await page.clock.fastForward(20_000);
   await expect(refresh).toBeVisible();
   await expect(page.locator("#app-revision")).toHaveText(initialCommit);
   await refresh.click();

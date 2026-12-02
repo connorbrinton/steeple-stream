@@ -842,11 +842,12 @@ async function registerOfflineShell() {
     };
     checkForUpdate();
     window.addEventListener("online", checkForUpdate);
+    window.addEventListener("focus", checkForUpdate);
     setInterval(
       () => {
         if (!document.hidden && navigator.onLine) checkForUpdate();
       },
-      5 * 60 * 1000,
+      20_000,
     );
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) checkForUpdate();
