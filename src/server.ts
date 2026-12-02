@@ -10,7 +10,7 @@ import { IngestManager } from "./ingestManager.js";
 import { RtmpsForwarding } from "./rtmpsForwarding.js";
 import { PtzController } from "./ptzController.js";
 import { rl500PresetMatchTolerance } from "./smoothPtz.js";
-import { moveFinitePtz, verifiedFiniteTarget } from "./finitePtz.js";
+import { moveFinitePtz, verifiedFinitePlan } from "./finitePtz.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { PassivePresetLearning } from "./passivePresetLearning.js";
 import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
@@ -29,6 +29,10 @@ import { AccessService } from "./accessService.js";
 import { BroadcastStartResolver } from "./broadcastStartResolver.js";
 import type { Actor, PlaybackSession, SceneMode } from "./domain.js";
 
+const finiteCameraHost =
+  process.env.STEEPLE_PTZ_FINITE_RECALL === "1"
+    ? process.env.STEEPLE_PTZ_FINITE_CAMERA_HOST
+    : undefined;
 const publicDir = path.resolve(import.meta.dirname, "..", "public");
 
 const store = new SqliteStore(config.databasePath, { legacyPath: config.storePath });
@@ -70,17 +74,15 @@ const ptzController = new PtzController({
   },
   stopManual: () => manualPtz.stop(),
   smoothRunner: async ({ preset, source, signal }) => {
-    if (process.env.STEEPLE_PTZ_FINITE_RECALL !== "1" || !["choir", "pulpit"].includes(preset.id))
-      return false;
     const host = traceHost(source);
-    if (!host) return false;
+    if (!host || host !== finiteCameraHost) return false;
     const port = config.ptz.ndiFeedbackPort;
     const read = () => ptzTrace.read(host, { port, timeoutMs: 350 });
     const start = await read().catch(() => null);
     signal.throwIfAborted();
     if (!start) return false;
-    const target = verifiedFiniteTarget(preset, start);
-    if (!target) return false;
+    const plan = verifiedFinitePlan(preset, start);
+    if (!plan) return false;
     const second = await read().catch(() => null);
     signal.throwIfAborted();
     if (
@@ -94,7 +96,7 @@ const ptzController = new PtzController({
       host,
       port,
       start,
-      target,
+      plan,
       read,
       signal,
       trace: (event) => ptzTrace.command(host, event),
@@ -102,7 +104,12 @@ const ptzController = new PtzController({
     return true;
   },
 });
-const service = new BroadcastService({ store, mediaBackend, config, ptzController });
+const service = new BroadcastService({
+  store,
+  mediaBackend,
+  config: { ...config, finiteCameraHost },
+  ptzController,
+});
 const schedules = new ScheduleService(store);
 const adminCatalog = new AdminCatalogService(store, config.channelId);
 const access = new AccessService(store, config.auth);

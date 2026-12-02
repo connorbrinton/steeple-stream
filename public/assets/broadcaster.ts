@@ -235,6 +235,9 @@ function renderState(state) {
 }
 
 function renderPtzControls(state) {
+  const coordinated = state.ptz.coordinatedRecall === true;
+  smoothPresetRecall.disabled = !coordinated;
+  document.querySelector<HTMLElement>("#smooth-preset-recall-label")!.hidden = !coordinated;
   const cameraReady =
     typeof state.cameraReady === "boolean"
       ? state.cameraReady
@@ -284,7 +287,7 @@ function renderPtzControls(state) {
 
 async function recallPreset(button, presetId, hasPosition: boolean) {
   const request = ++latestRecall;
-  const smooth = hasPosition && smoothPresetRecall.checked;
+  const smooth = hasPosition && !smoothPresetRecall.disabled && smoothPresetRecall.checked;
   pendingSmoothRecall?.finish(null);
   for (const other of ptzControls.querySelectorAll("button")) {
     other.classList.remove("preset-pending", "preset-recent");

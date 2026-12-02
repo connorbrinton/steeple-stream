@@ -10,12 +10,14 @@ import type {
   StateStore,
   VideoSource,
 } from "./domain.js";
+import { configuredCameraHost } from "./viscaProbe.js";
 import { sourceId } from "./sourceCatalog.js";
 
 interface BroadcastServiceConfig {
   retentionHours: number;
   channelId: string;
   capabilities: unknown;
+  finiteCameraHost?: string | undefined;
 }
 
 interface MediaBackend {
@@ -331,6 +333,15 @@ export class BroadcastService {
     });
   }
 
+  private coordinatedRecallAvailable(state: ApplicationState) {
+    if (!this.config.finiteCameraHost) return false;
+    try {
+      return configuredCameraHost(cameraControlSourceFor(state)) === this.config.finiteCameraHost;
+    } catch {
+      return false;
+    }
+  }
+
   publicState(state: ApplicationState) {
     return {
       capabilities: this.config.capabilities,
@@ -341,7 +352,7 @@ export class BroadcastService {
       manualSources: state.manualSources || [],
       configuredSources: state.manualSources || [],
       viewerCount: this.store.activePlaybackCount?.(state.broadcast.id) ?? 0,
-      ptz: state.ptz,
+      ptz: { ...state.ptz, coordinatedRecall: this.coordinatedRecallAvailable(state) },
       recordings: state.recordings,
       auditLog: state.auditLog.slice(-50),
     };
