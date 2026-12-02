@@ -1647,8 +1647,17 @@ video {
 }
 
 .frame-shot-preview-controls button {
-  pointer-events: auto;
   min-height: 44px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.preview-panel:has(media-controller:not([data-hidden])) .frame-shot-preview-controls button,
+.preview-panel.show-preview-info:not(:has(media-controller)) .frame-shot-preview-controls button,
+.frame-shot-preview-controls button:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 #frame-shot-move-status {

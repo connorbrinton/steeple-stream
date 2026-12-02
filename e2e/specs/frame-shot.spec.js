@@ -50,8 +50,15 @@ for (const phone of [false, true]) {
         }
       });
       await page.goto("/broadcasts/stakecenter/broadcaster");
-      const open = page.getByRole("button", { name: "Frame shot", exact: true });
+      const open = page.getByRole("button", { name: "Reframe shot", exact: true });
       await expect(open).toBeVisible();
+      await expect(open).toHaveCSS("opacity", "0");
+      const reveal = async () => {
+        await page.locator(".preview-panel").dispatchEvent("pointerdown", {
+          pointerType: phone ? "touch" : "mouse",
+        });
+        await expect(open).toHaveCSS("opacity", "1");
+      };
       await page.evaluate(async () => {
         const canvas = document.createElement("canvas");
         canvas.width = 640;
@@ -75,8 +82,9 @@ for (const phone of [false, true]) {
         await video.play();
         clearInterval(timer);
       });
+      await reveal();
       await open.click();
-      const dialog = page.getByRole("dialog", { name: "Frame shot" });
+      const dialog = page.getByRole("dialog", { name: "Reframe shot" });
       const stage = dialog.locator(".frame-shot-stage");
       const image = stage.locator(".frame-shot-image");
       await expect(image).toBeVisible();
@@ -128,10 +136,20 @@ for (const phone of [false, true]) {
       expect(editorOpenAtMove).toBe(false);
       expect(moves[0].start).toEqual(pose);
       expect(moves[0].target.zoom).not.toBe(pose.zoom);
+      await reveal();
       await open.click();
       await expect(image).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel" }).click();
       expect(moves).toHaveLength(1);
+
+      const playerChrome = await page
+        .locator("#admin-preview")
+        .evaluateHandle((preview) =>
+          preview.appendChild(document.createElement("media-controller")),
+        );
+      await expect(open).toHaveCSS("opacity", "1");
+      await playerChrome.evaluate((controller) => controller.setAttribute("data-hidden", ""));
+      await expect(open).toHaveCSS("opacity", "0");
     });
   });
 }
