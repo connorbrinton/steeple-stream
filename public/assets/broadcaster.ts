@@ -716,7 +716,7 @@ async function refreshDiagnostics() {
   }
 }
 
-const previewPanel = diagnosticsOpen.closest<HTMLElement>(".preview-panel")!;
+const previewPanel = previewTransport.closest<HTMLElement>(".preview-panel")!;
 let previewInfoTimer: ReturnType<typeof setTimeout>;
 const hidePreviewInfo = () => previewPanel.classList.remove("show-preview-info");
 const showPreviewInfo = () => {
