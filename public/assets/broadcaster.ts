@@ -4,7 +4,6 @@ const statusLabel = document.querySelector("#status-label")!;
 const details = document.querySelector("#broadcast-details")!;
 const broadcastControlsGroup = document.querySelector("#broadcast-controls-group")!;
 const ptzControls = document.querySelector("#ptz-controls")!;
-const smoothPresetRecall = document.querySelector<HTMLInputElement>("#smooth-preset-recall")!;
 const stopCameraMotion = document.querySelector<HTMLButtonElement>("#stop-camera-motion")!;
 const adminPreview = document.querySelector("#admin-preview")!;
 const previewTransport = document.querySelector<HTMLElement>("#preview-transport")!;
@@ -234,10 +233,9 @@ function renderState(state) {
   }
 }
 
+let coordinatedRecall = false;
 function renderPtzControls(state) {
-  const coordinated = state.ptz.coordinatedRecall === true;
-  smoothPresetRecall.disabled = !coordinated;
-  document.querySelector<HTMLElement>("#smooth-preset-recall-label")!.hidden = !coordinated;
+  coordinatedRecall = state.ptz.coordinatedRecall === true;
   const cameraReady =
     typeof state.cameraReady === "boolean"
       ? state.cameraReady
@@ -287,7 +285,7 @@ function renderPtzControls(state) {
 
 async function recallPreset(button, presetId, hasPosition: boolean) {
   const request = ++latestRecall;
-  const smooth = hasPosition && !smoothPresetRecall.disabled && smoothPresetRecall.checked;
+  const smooth = hasPosition && coordinatedRecall;
   pendingSmoothRecall?.finish(null);
   for (const other of ptzControls.querySelectorAll("button")) {
     other.classList.remove("preset-pending", "preset-recent");
@@ -730,6 +728,21 @@ async function refreshDiagnostics() {
   }
 }
 
+const previewPanel = diagnosticsOpen.closest<HTMLElement>(".preview-panel")!;
+let previewInfoTimer: ReturnType<typeof setTimeout>;
+const hidePreviewInfo = () => previewPanel.classList.remove("show-preview-info");
+const showPreviewInfo = () => {
+  previewPanel.classList.add("show-preview-info");
+  clearTimeout(previewInfoTimer);
+  previewInfoTimer = setTimeout(hidePreviewInfo, 2500);
+};
+previewPanel.addEventListener("pointerenter", showPreviewInfo);
+previewPanel.addEventListener("pointermove", showPreviewInfo);
+previewPanel.addEventListener("pointerdown", showPreviewInfo);
+previewPanel.addEventListener("pointerleave", (event) => {
+  if (event.pointerType !== "touch") hidePreviewInfo();
+});
+
 diagnosticsOpen.addEventListener("click", () => {
   diagnosticsDialog.showModal();
   void refreshDiagnostics();
@@ -807,43 +820,32 @@ async function registerOfflineShell() {
       scope: "/",
       updateViaCache: "none",
     });
-    const notice = document.querySelector<HTMLElement>("#update-notice")!;
-    const refreshButton = document.querySelector<HTMLButtonElement>("#refresh-update")!;
-    const showWaitingUpdate = () => {
-      notice.hidden = !(registration.waiting && navigator.serviceWorker.controller);
+    const activateWaiting = () => {
+      registration.waiting?.postMessage({ type: "SKIP_WAITING" });
     };
     const watchInstaller = () => {
-      const installing = registration.installing;
-      installing?.addEventListener("statechange", () => {
-        showWaitingUpdate();
-        if (installing.state === "redundant") {
-          offlineStatus.textContent = "Offline cache unavailable";
-        }
+      registration.installing?.addEventListener("statechange", () => {
+        activateWaiting();
         void checkOfflineReady();
       });
-      showWaitingUpdate();
+      activateWaiting();
     };
     registration.addEventListener("updatefound", watchInstaller);
     watchInstaller();
     void checkOfflineReady();
 
-    refreshButton.addEventListener("click", () => {
-      refreshButton.disabled = true;
-      const waiting = registration.waiting;
-      if (!waiting) {
-        location.reload();
-        return;
-      }
-      navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), {
-        once: true,
-      });
-      waiting.postMessage({ type: "SKIP_WAITING" }, []);
-    });
-
     // Update checks must never delay app startup or interrupt the operator.
-    void registration.update().catch(console.warn);
+    const checkForUpdate = () => void registration.update().catch(console.warn);
+    checkForUpdate();
+    window.addEventListener("online", checkForUpdate);
+    setInterval(
+      () => {
+        if (!document.hidden && navigator.onLine) checkForUpdate();
+      },
+      5 * 60 * 1000,
+    );
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) void registration.update().catch(console.warn);
+      if (!document.hidden) checkForUpdate();
     });
   } catch (error) {
     console.warn("Offline shell could not be installed", error);

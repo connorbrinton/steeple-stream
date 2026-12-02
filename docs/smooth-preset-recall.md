@@ -6,11 +6,9 @@ This feature uses the established NDI manual velocity commands to move the camer
 
 1. Open **Admin → Video & Cameras → Camera Diagnostics**.
 2. Confirm that the existing capability probe finds **raw VISCA UDP 1259**, with pan/tilt/zoom values (the RL500 did so in testing).
-3. In the **Broadcaster** view, with experimental smooth recall **unchecked**, recall one of the usual camera presets. Wait for _all_ axes and zoom to stop.
-4. Return to Camera Diagnostics, select the matching preset, and click **Save Current Position**. Repeat for each preset you want to test. This stores the VISCA feedback coordinates in Steeple Stream, not on the camera. **Don't capture during movement.**
-5. In the Broadcaster view, check **Experimental smooth preset recall**, then select a _captured_ preset.
+3. For presets without captured positions, select them normally from the **Broadcaster** view. The app uses native recall and learns the final position from repeat visits. You can also save a stationary preset position in **Camera Diagnostics**.
 
-The checkbox defaults to **off** on every page load. Unchecked presets still use standard NDI firmware preset recall. Missing captured positions produce a clear error, **not** an unexpected fallback movement.
+The broadcaster uses coordinated recall automatically for supported cameras and learned presets. Presets without captured positions use firmware recall while the app learns their positions.
 
 ## Automatic capture of all presets
 
@@ -117,12 +115,11 @@ Pan/tilt and zoom have separate timestamps because the camera is
 queried sequentially. Timing uncertainty reduces the weight of a
 sample during rapid motion.
 
-The optional `STEEPLE_PTZ_POSE_ESTIMATOR=1` setting uses this state to
-seed replacement planning. The existing freshness gate also checks
+The retargeting controller uses this state by default to seed replacement
+planning. Set `STEEPLE_PTZ_POSE_ESTIMATOR=0` to disable estimation. The existing freshness gate also checks
 estimated sample age. Arrival and the motion envelope still use
-actual encoder readings. The estimator exposes position uncertainty
-for future tracker constraints. The runtime flag does not add
-intermediate framing commands.
+actual encoder readings. The framing tracker uses the estimator’s position uncertainty when
+evaluating corrections.
 
 After building the server, run
 `node scripts/replay-pose-estimator.mjs CALIBRATION TRACE...` on
@@ -155,8 +152,9 @@ entire timeline. Arrival and bounded command checks still apply.
 
 ### In-flight framing tracker
 
-`STEEPLE_PTZ_FRAMING_TRACKER=1` enables an experimental controller
-when a camera has framing calibration and timestamped pose estimation.
+The framing tracker runs by default when retargeting is enabled and the
+camera has framing calibration and timestamped pose estimation. Set
+`STEEPLE_PTZ_FRAMING_TRACKER=0` to disable in-flight corrections.
 It seeds the eased frame trajectory once per request. During the
 move it evaluates nearby pan/tilt speed settings on a receding
 horizon using the latest model-based position and velocity. A
@@ -175,7 +173,6 @@ In isolated hardware tests, both Chapel-to-Pulpit tracker runs
 sent two corrections and lowered mean area disagreement from
 38–39% to 30–34%, with comparable arrival times. The reverse trials
 sent no additional commands and showed run-to-run timing variation.
-The tracker is disabled in production.
 
 Two additional hardware runs redirected the move to Chapel 650 ms
 and 1400 ms after the first command. Both superseded the earlier

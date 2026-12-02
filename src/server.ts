@@ -96,7 +96,7 @@ const retarget = retargetCamera
           port,
           () => ptzTrace.read(retargetCamera, { port, timeoutMs: 220 }),
           (event) => ptzTrace.command(retargetCamera, event),
-          process.env.STEEPLE_PTZ_POSE_ESTIMATOR === "1"
+          process.env.STEEPLE_PTZ_POSE_ESTIMATOR !== "0"
             ? () => ptzTrace.readSample(retargetCamera, { port, timeoutMs: 220 })
             : undefined,
         );
@@ -128,7 +128,7 @@ const retarget = retargetCamera
           : null;
       },
       framingProjection,
-      process.env.STEEPLE_PTZ_FRAMING_TRACKER === "1",
+      process.env.STEEPLE_PTZ_FRAMING_TRACKER !== "0",
     )
   : null;
 const ptzController = new PtzController({

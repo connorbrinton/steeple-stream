@@ -16,12 +16,6 @@
         <span id="offline-status" class="offline-status" role="status" aria-live="polite">
           Preparing offline controls…
         </span>
-        <div id="update-notice" class="update-notice" role="status" hidden>
-          <span>New version available.</span>
-          <button id="refresh-update" class="button compact" type="button">
-            Refresh to update
-          </button>
-        </div>
       </header>
       <section class="layout admin-grid broadcaster-layout">
         <div class="preview-anchor">
@@ -54,6 +48,14 @@
             >
               <span id="preview-transport">Preview off · tap Play to connect</span>
               <span id="preview-transport-detail" class="preview-connection-detail" hidden></span>
+              <button
+                class="diagnostics-link"
+                id="diagnostics-open"
+                type="button"
+                aria-haspopup="dialog"
+              >
+                Build <code id="app-revision">…</code> · Diagnostics
+              </button>
             </div>
           </div>
         </div>
@@ -100,10 +102,6 @@
             </div>
             <div>
               <div class="control-label">Camera</div>
-              <label id="smooth-preset-recall-label" hidden>
-                <input id="smooth-preset-recall" type="checkbox" checked disabled />
-                Coordinated recall
-              </label>
               <button class="button danger compact" id="stop-camera-motion" type="button">
                 Stop Camera Motion
               </button>
@@ -115,11 +113,6 @@
         </div>
       </section>
     </main>
-    <footer class="broadcaster-footer">
-      <button class="diagnostics-link" id="diagnostics-open" type="button" aria-haspopup="dialog">
-        Build <code id="app-revision">…</code> · Diagnostics
-      </button>
-    </footer>
     <dialog class="diagnostics-dialog" id="diagnostics-dialog" aria-labelledby="diagnostics-title">
       <h2 id="diagnostics-title">Broadcaster diagnostics</h2>
       <p>Versions and offline-cache status for this device. No login details are included.</p>

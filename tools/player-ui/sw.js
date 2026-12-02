@@ -6,7 +6,12 @@ import { matchPrecache, precache } from "workbox-precaching";
 // oxlint-disable-next-line no-underscore-dangle -- Workbox injection point is required.
 precache(self.__WB_MANIFEST);
 
-// Claim the first installed worker immediately so a primed page can reload offline.
+// Activate only after Workbox has successfully precached the complete shell.
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+// Let the existing page continue running and use the new shell on its next navigation.
 self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });

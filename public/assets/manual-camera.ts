@@ -42,7 +42,6 @@ export function installManualCamera(csrf: () => string) {
   const host = document.querySelector<HTMLElement>("#manual-camera");
   if (!host) return;
   host.innerHTML = `<div class="manual-camera-toolbar">
-    <label><input type="checkbox" id="gamepad-enabled"> Enable gamepad control</label>
     <label><input type="checkbox" id="camera-precision"> Precision</label></div>
     <div class="camera-joysticks">
       <div><div class="control-label">Pan / tilt</div>
@@ -59,15 +58,7 @@ export function installManualCamera(csrf: () => string) {
         </div></div>
     </div>
     <p class="meta">Press anywhere and drag to move. Drag farther for more speed; release to stop.</p>
-    <div class="manual-camera-buttons" role="group" aria-label="Manual camera movement">
-    <button class="button" data-pan="-0.35" aria-label="Pan left">←</button>
-    <button class="button" data-tilt="0.35" aria-label="Tilt up">↑</button>
-    <button class="button" data-tilt="-0.35" aria-label="Tilt down">↓</button>
-    <button class="button" data-pan="0.35" aria-label="Pan right">→</button>
-    <button class="button" data-zoom="-0.3">Zoom −</button>
-    <button class="button" data-zoom="0.3">Zoom +</button></div>
-    <p class="meta" role="status" id="camera-control-status">Gamepad: left stick to aim, right stick or triggers to zoom, left shoulder for precision. Buttons below the joysticks also support keyboard control.</p>`;
-  const enabled = host.querySelector<HTMLInputElement>("#gamepad-enabled")!;
+    <p class="meta" role="status" id="camera-control-status"></p>`;
   const precision = host.querySelector<HTMLInputElement>("#camera-precision")!;
   const status = host.querySelector<HTMLElement>("#camera-control-status")!;
   const panPad = host.querySelector<HTMLElement>(".camera-joystick-pan")!;
@@ -129,32 +120,28 @@ export function installManualCamera(csrf: () => string) {
     if (wasMoving) void send(neutral(), true).catch(() => {});
     wasMoving = false;
   };
-  const disable = () => {
+  const reset = () => {
     stop();
-    enabled.checked = false;
     activePad = null;
-  };
-  enabled.addEventListener("change", () => {
-    stop();
     session = crypto.randomUUID();
     sequence = 0;
-  });
-  window.addEventListener("blur", disable);
-  window.addEventListener("pagehide", disable);
+    status.textContent = "";
+  };
+  window.addEventListener("blur", reset);
+  window.addEventListener("pagehide", reset);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) disable();
+    if (document.hidden) reset();
   });
-  window.addEventListener("gamepaddisconnected", disable);
-  window.addEventListener("camera-source-changed", disable);
-  document.querySelector("#ptz-controls")?.addEventListener("click", disable, true);
+  window.addEventListener("gamepaddisconnected", (event) => {
+    if (event.gamepad.index === activePad) reset();
+  });
+  window.addEventListener("camera-source-changed", reset);
+  document.querySelector("#ptz-controls")?.addEventListener("click", reset, true);
+  document.querySelector("#stop-camera-motion")?.addEventListener("click", reset, true);
   for (const pad of [panPad, zoomPad]) {
     pad.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || drags.has(pad)) return;
-      if (!drags.size) {
-        disable();
-        session = crypto.randomUUID();
-        sequence = 0;
-      }
+      if (!drags.size) reset();
       const rect = pad.getBoundingClientRect();
       drags.set(pad, {
         id: event.pointerId,
@@ -196,63 +183,35 @@ export function installManualCamera(csrf: () => string) {
     pad.addEventListener("pointercancel", release);
     pad.addEventListener("lostpointercapture", release);
   }
-  for (const button of host.querySelectorAll<HTMLButtonElement>(
-    "button[data-pan], button[data-tilt], button[data-zoom]",
-  )) {
-    const begin = () => {
-      stop();
-      enabled.checked = false;
-      session = crypto.randomUUID();
-      sequence = 0;
-      pointer = {
-        pan: Number(button.dataset.pan || 0),
-        tilt: Number(button.dataset.tilt || 0),
-        zoom: Number(button.dataset.zoom || 0),
-      };
-    };
-    button.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
-      button.setPointerCapture(event.pointerId);
-      begin();
-      event.preventDefault();
-    });
-    button.addEventListener("pointerup", stop);
-    button.addEventListener("pointercancel", stop);
-    button.addEventListener("lostpointercapture", stop);
-    button.addEventListener("keydown", (event) => {
-      if ((event.key === " " || event.key === "Enter") && !event.repeat) {
-        begin();
-        event.preventDefault();
-      }
-    });
-    button.addEventListener("keyup", stop);
-  }
+  const showStatus = (message: string) => {
+    if (status.textContent !== message) status.textContent = message;
+  };
   setInterval(() => {
-    if (document.hidden || !document.hasFocus()) return;
+    if (document.hidden || !document.hasFocus() || host.closest("[hidden]")) {
+      if (wasMoving || activePad !== null || drags.size) reset();
+      return;
+    }
     let target = pointer;
-    if (enabled.checked) {
+    if (!drags.size) {
       const pads = navigator.getGamepads?.() || [];
       const pad =
         activePad === null
           ? Array.from(pads).find((entry) => entry?.mapping === "standard")
           : pads[activePad];
-      if (!pad || pad.mapping !== "standard") {
-        stop();
-        activePad = null;
-        status.textContent = "Connect a gamepad and press a button to make it available.";
-        return;
+      if (pad?.mapping === "standard") {
+        activePad = pad.index;
+        armed ||= gamepadIsNeutral(pad);
+        if (armed) target = gamepadVelocity(pad);
+        showStatus(
+          armed
+            ? "Gamepad connected. Left stick to aim, right stick or triggers to zoom."
+            : "Release sticks and triggers to enable camera control.",
+        );
+      } else if (activePad !== null) {
+        reset();
+        target = pointer;
+        showStatus("");
       }
-      activePad = pad.index;
-      target = gamepadVelocity(pad);
-      if (!armed) {
-        if (!gamepadIsNeutral(pad)) {
-          status.textContent = "Release sticks and triggers to enable control.";
-          return;
-        }
-        armed = true;
-      }
-      status.textContent =
-        "Gamepad ready. Left stick: aim. Right stick or triggers: zoom. Left shoulder: precision.";
     }
     if (precision.checked)
       target = { pan: target.pan / 3, tilt: target.tilt / 3, zoom: target.zoom / 3 };
@@ -269,8 +228,8 @@ export function installManualCamera(csrf: () => string) {
     void send({ ...current })
       .catch((error: unknown) => {
         if (sentEpoch !== epoch) return;
-        disable();
-        status.textContent = error instanceof Error ? error.message : "Camera connection lost";
+        reset();
+        showStatus(error instanceof Error ? error.message : "Camera connection lost");
       })
       .finally(() => {
         inFlight = false;

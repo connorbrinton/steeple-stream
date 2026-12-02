@@ -711,19 +711,11 @@ video {
   padding-top: 12px;
 }
 
-.manual-camera-toolbar,
-.manual-camera-buttons {
+.manual-camera-toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 10px;
-}
-
-.manual-camera-buttons button {
-  min-height: 44px;
-  min-width: 44px;
-  touch-action: none;
-  user-select: none;
 }
 
 .camera-joysticks {
@@ -1488,7 +1480,24 @@ video {
   color: #fff;
   font-size: 12px;
   line-height: 1.35;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.preview-panel.show-preview-info .preview-connection-status,
+.preview-connection-status:has(:focus-visible) {
+  opacity: 1;
+}
+
+.preview-panel.show-preview-info .preview-connection-status .diagnostics-link,
+.preview-connection-status:has(:focus-visible) .diagnostics-link {
+  pointer-events: auto;
+}
+
+.preview-connection-status .diagnostics-link {
+  color: inherit;
+  font-size: inherit;
 }
 
 .preview-connection-detail {
@@ -1581,12 +1590,6 @@ video {
   height: max(var(--preview-min-height), calc(var(--preview-height) - var(--preview-scroll, 0px)));
 }
 
-.broadcaster-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0.5rem 1.25rem 1.25rem;
-}
-
 .diagnostics-link {
   color: inherit;
   font: inherit;
@@ -1641,22 +1644,4 @@ video {
 .offline-status {
   font-size: 0.85rem;
   color: var(--muted, inherit);
-}
-
-/* Updates are ready to apply, but never force a reload during camera operation. */
-.update-notice {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  flex-wrap: wrap;
-  padding: 0.35rem 0.6rem;
-  border: 1px solid currentColor;
-  border-radius: 0.5rem;
-  font-size: 0.85rem;
-}
-.update-notice[hidden] {
-  display: none;
-}
-.update-notice .button {
-  font-size: 0.85rem;
 }
