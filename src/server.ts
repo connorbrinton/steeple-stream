@@ -17,6 +17,7 @@ import {
   verifiedFinitePlan,
 } from "./finitePtz.js";
 import { rl500Presets } from "./rl500Schedules.js";
+import { selectReplacement } from "./retargetModel.js";
 import { RetargetRecall } from "./retargetRecall.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { PassivePresetLearning } from "./passivePresetLearning.js";
@@ -87,18 +88,21 @@ const retarget = retargetCamera
       },
       (start, target) => {
         const preset = rl500Presets.find((entry) => entry.position === target);
-        return preset
-          ? (verifiedFinitePlan(
-              {
-                id: preset.id,
-                name: preset.id,
-                group: "",
-                protocol: "ndi",
-                ndiPreset: preset.number,
-                position: target,
-              },
-              start,
-            )?.schedule ?? null)
+        const verified =
+          preset &&
+          verifiedFinitePlan(
+            {
+              id: preset.id,
+              name: preset.id,
+              group: "",
+              protocol: "ndi",
+              ndiPreset: preset.number,
+              position: target,
+            },
+            start,
+          );
+        return verified
+          ? selectReplacement(start, { pan: 0, tilt: 0, zoom: 0 }, start, target)
           : null;
       },
     )

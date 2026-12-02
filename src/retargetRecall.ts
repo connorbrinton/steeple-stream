@@ -93,6 +93,7 @@ export class RetargetRecall {
       let pending: Promise<Feedback> | null = null;
       let queue: { group: Group; at: number }[] = [];
       let speeds: readonly [number, number] = [12, 6];
+      let activeSpeeds = speeds;
       let velocity = { pan: 0, tilt: 0, zoom: 0 };
       while (performance.now() < deadline) {
         const time = performance.now();
@@ -104,7 +105,7 @@ export class RetargetRecall {
           dispatched = job;
           if (job) {
             const schedule = sent
-              ? selectReplacement(pose, velocity, expected, job.target)
+              ? selectReplacement(pose, velocity, expected, job.target, activeSpeeds)
               : this.initialSchedule(pose, job.target);
             if (!schedule) {
               job.finish(null);
@@ -132,6 +133,7 @@ export class RetargetRecall {
           }
           lastPacket = performance.now();
           await hardware.send(next.group, job.target, speeds);
+          if (next.group === "pan-tilt") activeSpeeds = speeds;
           for (const axis of moving) expected[axis] = job.target[axis];
           queue.shift();
           sent = true;
