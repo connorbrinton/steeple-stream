@@ -115,11 +115,24 @@ for (const phone of [false, true]) {
         });
         await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       } else {
+        const anchor = { x: 95, y: -45 };
+        await page.mouse.move(x + anchor.x, y + anchor.y);
+        await page.mouse.wheel(0, -80);
+        await expect
+          .poll(() => image.evaluate((element) => element.style.transform))
+          .not.toBe(original);
+        const projected = await image.evaluate((element, point) => {
+          const mapped = new DOMMatrix(getComputedStyle(element).transform).transformPoint(
+            new DOMPoint(point.x, point.y),
+          );
+          return { x: mapped.x / mapped.w, y: mapped.y / mapped.w };
+        }, anchor);
+        expect(Math.hypot(projected.x - anchor.x, projected.y - anchor.y)).toBeLessThan(1);
         await page.mouse.move(x, y);
         await page.mouse.down();
         await page.mouse.move(x - 80, y + 20, { steps: 5 });
         await page.mouse.up();
-        await page.mouse.wheel(0, 80);
+        await page.mouse.wheel(0, 45);
       }
       await expect
         .poll(() => image.evaluate((element) => element.style.transform))
@@ -139,6 +152,10 @@ for (const phone of [false, true]) {
       await reveal();
       await open.click();
       await expect(image).toBeVisible();
+      for (let i = 0; i < 35; i++) await stage.press("ArrowRight");
+      await expect(dialog.getByRole("status")).toHaveText(
+        "Reached the framing limit in this direction.",
+      );
       await dialog.getByRole("button", { name: "Cancel" }).click();
       expect(moves).toHaveLength(1);
 

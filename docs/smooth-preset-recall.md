@@ -67,7 +67,9 @@ With `wideFocalLength` supplied, widths and focal length use the same
 normalized reference units and the signed center coefficients are in
 radians per encoder unit. The forecast converts widths to angular
 fields of view. Use `panRange` and `tiltRange` arrays to limit the
-model to covered encoder ranges. Without the focal length, the
+model to covered encoder ranges. Optional `reframePanRange` and
+`reframeTiltRange` set the permitted endpoints for the shot editor
+independently of those model ranges. Without the focal length, the
 coefficients and widths use one common linear coordinate system. To derive the widths, register clips at several zoom settings
 to a wide reference using fixed landmarks, then read VISCA zoom at
 those settings. Estimate the center scale using small pan-only and

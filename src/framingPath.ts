@@ -11,6 +11,8 @@ export interface FramingCalibration {
   wideFocalLength?: number;
   panRange?: readonly [min: number, max: number];
   tiltRange?: readonly [min: number, max: number];
+  reframePanRange?: readonly [min: number, max: number];
+  reframeTiltRange?: readonly [min: number, max: number];
 }
 
 function interpolate(a: number, b: number, progress: number) {

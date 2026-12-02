@@ -3,6 +3,7 @@ import type { PtzPosition } from "../../src/domain.js";
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+type Point = { x: number; y: number };
 type Vector = readonly [number, number, number];
 
 function cameraBasis(yaw: number, pitch: number): readonly [Vector, Vector, Vector] {
@@ -83,7 +84,7 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   let target: PtzPosition;
   let submitting = false;
   let reading: AbortController | undefined;
-  const pointers = new Map<number, { x: number; y: number }>();
+  const pointers = new Map<number, Point>();
 
   async function request(options?: RequestInit) {
     const response = await fetch("/api/ptz/frame", { cache: "no-store", ...options });
@@ -128,22 +129,61 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       submitting || (["pan", "tilt", "zoom"] as const).every((axis) => pose[axis] === target[axis]);
   }
 
-  function adjust(dx: number, dy: number, zoomFactor = 1) {
+  function adjust(from: Point, to: Point, zoomFactor = 1) {
     if (!shot || submitting) return;
     const { panPerUnit, tiltPerUnit, panRange, tiltRange, zoomSamples } = shot.calibration;
     const frame = projection.project(target);
     const half = (frame[1] - frame[0]) / 2;
+    const width = stage.clientWidth;
+    const height = stage.clientHeight;
+    const focal = width / (2 * Math.tan(half));
     const nextHalf = Math.atan(Math.tan(half) / zoomFactor);
-    const zoom = projection.poseAt([-nextHalf, nextHalf, 0, 0]).zoom;
+    const zoom =
+      zoomFactor === 1
+        ? target.zoom
+        : clamp(
+            projection.poseAt([-nextHalf, nextHalf, 0, 0]).zoom,
+            zoomSamples[0]!.zoom,
+            zoomSamples.at(-1)!.zoom,
+          );
+    const zoomed = projection.project({ ...target, zoom });
+    const nextFocal = width / (2 * Math.tan((zoomed[1] - zoomed[0]) / 2));
+
+    // Keep the same world ray under the pointer as the lens and aim change.
+    const yaw = target.pan * panPerUnit;
+    const [right, down, forward] = cameraBasis(yaw, target.tilt * tiltPerUnit);
+    const u = (from.x - width / 2) / focal;
+    const v = (from.y - height / 2) / focal;
+    const ray: Vector = [
+      forward[0] + u * right[0] + v * down[0],
+      forward[1] + u * right[1] + v * down[1],
+      forward[2] + u * right[2] + v * down[2],
+    ];
+    const x = (to.x - width / 2) / nextFocal;
+    const y = (to.y - height / 2) / nextFocal;
+    const worldY = ray[1] / Math.hypot(...ray);
+    const pitch =
+      Math.asin(clamp((worldY * Math.hypot(x, y, 1)) / Math.hypot(y, 1), -1, 1)) - Math.atan(y);
+    const aimYaw =
+      Math.atan2(ray[0], ray[2]) - Math.atan2(x, Math.cos(pitch) - y * Math.sin(pitch));
+    const yawDelta = Math.atan2(Math.sin(aimYaw - yaw), Math.cos(aimYaw - yaw));
+    const pan = (yaw + yawDelta) / panPerUnit;
+    const tilt = pitch / tiltPerUnit;
     target = {
-      pan: clamp(target.pan - (dx * (2 * half)) / stage.clientWidth / panPerUnit, ...panRange!),
-      tilt: clamp(
-        target.tilt - (dy * (frame[3] - frame[2])) / stage.clientHeight / tiltPerUnit,
-        ...tiltRange!,
-      ),
-      zoom: clamp(zoom, zoomSamples[0]!.zoom, zoomSamples.at(-1)!.zoom),
+      pan: clamp(pan, ...panRange!),
+      tilt: clamp(tilt, ...tiltRange!),
+      zoom,
     };
+    status.textContent =
+      Math.abs(pan - target.pan) > 0.01 || Math.abs(tilt - target.tilt) > 0.01
+        ? "Reached the framing limit in this direction."
+        : "";
     render();
+  }
+
+  function stagePoint(event: MouseEvent): Point {
+    const bounds = stage.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   }
 
   open.addEventListener("click", async () => {
@@ -186,20 +226,24 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   stage.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || pointers.size >= 2) return;
     stage.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    pointers.set(event.pointerId, stagePoint(event));
   });
   stage.addEventListener("pointermove", (event) => {
     const prior = pointers.get(event.pointerId);
     if (!prior) return;
-    const next = { x: event.clientX, y: event.clientY };
+    const next = stagePoint(event);
     const other = Array.from(pointers).find(([id]) => id !== event.pointerId)?.[1];
     pointers.set(event.pointerId, next);
-    if (!other) adjust(next.x - prior.x, next.y - prior.y);
+    if (!other) adjust(prior, next);
     else {
       const before = Math.hypot(prior.x - other.x, prior.y - other.y);
       const after = Math.hypot(next.x - other.x, next.y - other.y);
       if (before >= 8 && after >= 8)
-        adjust((next.x - prior.x) / 2, (next.y - prior.y) / 2, after / before);
+        adjust(
+          { x: (prior.x + other.x) / 2, y: (prior.y + other.y) / 2 },
+          { x: (next.x + other.x) / 2, y: (next.y + other.y) / 2 },
+          after / before,
+        );
     }
   });
   stage.addEventListener("lostpointercapture", (event) => pointers.delete(event.pointerId));
@@ -207,7 +251,8 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
     "wheel",
     (event) => {
       event.preventDefault();
-      adjust(0, 0, Math.exp(-clamp(event.deltaY, -100, 100) * 0.004));
+      const point = stagePoint(event);
+      adjust(point, point, Math.exp(-clamp(event.deltaY, -100, 100) * 0.004));
     },
     { passive: false },
   );
@@ -224,7 +269,8 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
     const input = movement[event.key];
     if (input) {
       event.preventDefault();
-      adjust(...input);
+      const center = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+      adjust(center, { x: center.x + input[0], y: center.y + input[1] }, input[2]);
     }
   });
   new ResizeObserver(render).observe(stage);

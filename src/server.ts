@@ -90,6 +90,15 @@ const framingProjection = framingCalibration
   ? new FramingProjection(framingCalibration)
   : undefined;
 
+const reframeCalibration = framingCalibration && {
+  ...framingCalibration,
+  panRange: framingCalibration.reframePanRange ?? framingCalibration.panRange,
+  tiltRange: framingCalibration.reframeTiltRange ?? framingCalibration.tiltRange,
+};
+const reframeProjection = reframeCalibration
+  ? new FramingProjection(reframeCalibration)
+  : undefined;
+
 const sameFramingPose = (a: PtzPosition, b: PtzPosition) =>
   Math.abs(a.pan - b.pan) <= 2 && Math.abs(a.tilt - b.tilt) <= 2 && Math.abs(a.zoom - b.zoom) <= 2;
 function framingPose(value: unknown): PtzPosition {
@@ -876,10 +885,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (
       !retarget ||
       !retargetCamera ||
-      !framingCalibration?.wideFocalLength ||
-      !framingCalibration.panRange ||
-      !framingCalibration.tiltRange ||
-      !framingProjection ||
+      !reframeCalibration?.wideFocalLength ||
+      !reframeCalibration.panRange ||
+      !reframeCalibration.tiltRange ||
+      !reframeProjection ||
       state.source.type !== "ndi" ||
       traceHost(state.source) !== retargetCamera ||
       traceHost(cameraControlSourceFor(state)) !== retargetCamera
@@ -896,20 +905,19 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!body) {
       const first = await ptzTrace.read(retargetCamera, options);
       const pose = await ptzTrace.read(retargetCamera, options);
-      if (!sameFramingPose(first, pose) || !framingProjection.covers(pose))
-        throw Object.assign(
-          new Error("Start from a stationary shot within the calibrated range."),
-          { status: 409 },
-        );
-      sendJson(res, 200, { pose, calibration: framingCalibration });
+      if (!sameFramingPose(first, pose) || !reframeProjection.covers(pose))
+        throw Object.assign(new Error("Start from a stationary shot within the framing range."), {
+          status: 409,
+        });
+      sendJson(res, 200, { pose, calibration: reframeCalibration });
       return;
     }
 
     const start = framingPose(body.start);
     const target = framingPose(body.target);
-    const projection = framingProjection;
+    const projection = reframeProjection;
     if (!projection.covers(start) || !projection.covers(target))
-      throw Object.assign(new Error("The shot is outside the calibrated camera range."), {
+      throw Object.assign(new Error("The shot is outside the allowed framing range."), {
         status: 400,
       });
     passivePresetLearning.interrupt();
@@ -931,7 +939,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           current,
           target,
           undefined,
-          projection,
+          framingProjection,
         );
       });
       if (result !== "recalled")
