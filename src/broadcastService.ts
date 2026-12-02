@@ -207,6 +207,7 @@ export class BroadcastService {
     const normalized = normalizeSource(source);
     return this.store.update((state) => {
       state.source = normalized;
+      clearOtherCameraPositions(state);
       appendAudit(state, "source.update", { type: normalized.type, actor: auditActor(actor) });
       return this.publicState(state);
     });
@@ -221,6 +222,7 @@ export class BroadcastService {
     }
     return this.store.update((state) => {
       state.cameraControlSource = normalized;
+      clearOtherCameraPositions(state);
       appendAudit(state, "camera-control-source.update", {
         type: normalized.type,
         actor: auditActor(actor),
@@ -305,8 +307,27 @@ export class BroadcastService {
       const preset = state.ptz.presets.find((entry) => entry.id === presetId);
       if (!preset) throw Object.assign(new Error("Unknown PTZ preset"), { status: 404 });
       preset.position = { ...position };
+      delete preset.learnedCameraKey;
       appendAudit(state, "ptz.capture", { presetId, actor: auditActor(actor) });
       return { preset };
+    });
+  }
+
+  async saveLearnedPresetPosition(
+    target: PtzPreset,
+    position: PtzPosition,
+    cameraKey: string,
+    signal: AbortSignal,
+  ) {
+    return this.store.update((state) => {
+      if (signal.aborted || presetCameraKey(cameraControlSourceFor(state)) !== cameraKey)
+        return false;
+      const preset = state.ptz.presets.find((entry) => entry.id === target.id);
+      if (!preset || preset.position || preset.ndiPreset !== target.ndiPreset) return false;
+      preset.position = { ...position };
+      preset.learnedCameraKey = cameraKey;
+      appendAudit(state, "ptz.learn", { presetId: preset.id });
+      return true;
     });
   }
 
@@ -327,7 +348,21 @@ export class BroadcastService {
   }
 }
 
-function cameraControlSourceFor(state: ApplicationState): VideoSource {
+export function presetCameraKey(source: VideoSource): string {
+  return JSON.stringify([sourceId(source), source.ndi?.urlAddress || ""]);
+}
+
+function clearOtherCameraPositions(state: ApplicationState) {
+  const key = presetCameraKey(cameraControlSourceFor(state));
+  for (const preset of state.ptz.presets) {
+    if (preset.learnedCameraKey && preset.learnedCameraKey !== key) {
+      delete preset.learnedCameraKey;
+      preset.position = null;
+    }
+  }
+}
+
+export function cameraControlSourceFor(state: ApplicationState): VideoSource {
   if (state.cameraControlSource?.type === "ndi" && state.cameraControlSource.ndi?.sourceName)
     return state.cameraControlSource;
   if (state.source?.type === "ndi" && state.source.ndi?.sourceName) return state.source;

@@ -272,7 +272,7 @@ function renderPtzControls(state) {
     button.title = cameraReady
       ? `Camera preset ${preset.ndiPreset}`
       : "Camera control source is not configured";
-    button.addEventListener("click", () => recallPreset(button, preset.id));
+    button.addEventListener("click", () => recallPreset(button, preset.id, !!preset.position));
     button.addEventListener("animationend", (event) => {
       if (event.target === button && event.animationName.startsWith("preset-recent"))
         button.classList.remove("preset-recent");
@@ -282,9 +282,9 @@ function renderPtzControls(state) {
   renderCurrentPreset();
 }
 
-async function recallPreset(button, presetId) {
+async function recallPreset(button, presetId, hasPosition: boolean) {
   const request = ++latestRecall;
-  const smooth = smoothPresetRecall.checked;
+  const smooth = hasPosition && smoothPresetRecall.checked;
   pendingSmoothRecall?.finish(null);
   for (const other of ptzControls.querySelectorAll("button")) {
     other.classList.remove("preset-pending", "preset-recent");
@@ -354,17 +354,12 @@ async function recallPreset(button, presetId) {
 }
 
 function renderCurrentPreset() {
-  const presetId =
-    smoothPresetRecall.checked && !ptzControls.querySelector(".preset-pending")
-      ? currentPresetId
-      : null;
+  const presetId = ptzControls.querySelector(".preset-pending") ? null : currentPresetId;
   for (const button of ptzControls.querySelectorAll("button")) {
     if (button.dataset.presetId === presetId) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   }
 }
-
-smoothPresetRecall.addEventListener("change", renderCurrentPreset);
 
 function markPreviewPlaying() {
   window.SteepleEarlyPlay?.playing();

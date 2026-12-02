@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { BroadcastService } from "../src/broadcastService.js";
+import { BroadcastService, presetCameraKey } from "../src/broadcastService.js";
 import { JsonStore } from "../src/store.js";
 
 class FakeBackend {
@@ -194,4 +194,25 @@ test("ptz recall falls back to active NDI source when camera control source is u
   await service.recallPreset("pulpit");
 
   assert.equal(calls[0].ndi.sourceName, "ACTIVE CAMERA");
+});
+
+test("passive preset saving respects the current camera and preserves explicit positions", async () => {
+  const service = await makeService();
+  await service.updateCameraControlSource({ type: "ndi", ndi: { sourceName: "First" } });
+  const state = await service.store.read();
+  const key = presetCameraKey(state.cameraControlSource);
+  const [target, explicit] = state.ptz.presets;
+  const position = { pan: 25, tilt: 0, zoom: 150 };
+  const signal = new AbortController().signal;
+  assert.equal(await service.saveLearnedPresetPosition(target, position, key, signal), true);
+  assert.equal(
+    await service.saveLearnedPresetPosition(target, { ...position, pan: 99 }, key, signal),
+    false,
+  );
+  await service.savePresetPosition(explicit.id, position);
+  await service.updateCameraControlSource({ type: "ndi", ndi: { sourceName: "Second" } });
+  assert.equal(await service.saveLearnedPresetPosition(target, position, key, signal), false);
+  const presets = (await service.store.read()).ptz.presets;
+  assert.equal(presets[0].position, null);
+  assert.deepEqual(presets[1].position, position);
 });

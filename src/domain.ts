@@ -125,6 +125,7 @@ export interface PtzPreset {
   protocol: string;
   ndiPreset: number;
   viscaPreset?: number;
+  learnedCameraKey?: string;
   position: PtzPosition | null;
 }
 

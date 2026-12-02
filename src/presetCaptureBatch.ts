@@ -36,6 +36,10 @@ function closeEnough(a: PtzPosition, b: PtzPosition, delta: PtzPosition): boolea
   return axes.every((axis) => Math.abs(a[axis] - b[axis]) <= delta[axis]);
 }
 
+export function samePresetPosition(a: PtzPosition, b: PtzPosition): boolean {
+  return closeEnough(a, b, stableTolerance);
+}
+
 function interrupted(signal: AbortSignal): void {
   if (signal.aborted) throw new Error("Capture cancelled");
 }
@@ -71,6 +75,7 @@ export async function waitForPresetToSettle(
     settleMs?: number;
     sampleMs?: number;
     timeoutMs?: number;
+    retryReadErrors?: boolean;
   } = {},
 ): Promise<{ position: PtzPosition; moved: boolean }> {
   const now = options.clock ?? (() => performance.now());
@@ -84,7 +89,18 @@ export async function waitForPresetToSettle(
   let moved = false;
   while (true) {
     interrupted(signal);
-    const position = await readPosition();
+    let position: PtzPosition;
+    try {
+      position = await readPosition();
+    } catch (error) {
+      interrupted(signal);
+      if (!options.retryReadErrors) throw error;
+      if (now() - began > timeoutMs)
+        throw new Error("Camera did not settle before timeout", { cause: error });
+      stableAnchor = null;
+      await sleep(sampleMs, signal);
+      continue;
+    }
     interrupted(signal);
     const time = now();
     if (time - began > timeoutMs) throw new Error("Camera did not settle before timeout");
@@ -96,6 +112,21 @@ export async function waitForPresetToSettle(
     if (time - stableSince >= settleMs) return { position, moved };
     await sleep(sampleMs, signal);
   }
+}
+
+export async function confirmSettledPreset(
+  readPosition: () => Promise<PtzPosition>,
+  settled: PtzPosition,
+  signal: AbortSignal,
+  options: { sleep?: Sleep; sampleMs?: number } = {},
+): Promise<PtzPosition> {
+  await (options.sleep ?? delay)(options.sampleMs ?? 350, signal);
+  interrupted(signal);
+  const verified = await readPosition();
+  interrupted(signal);
+  if (!samePresetPosition(verified, settled))
+    throw new Error("Position changed while verifying the preset");
+  return verified;
 }
 
 /** A single camera-wide job; progress lives in the server rather than the browser. */
@@ -231,18 +262,18 @@ export class PresetCaptureBatch {
         }
         // Verify once more before committing; don't save coordinates from a camera
         // that's still moving or that was changed by an external controller.
-        await (this.options.sleep ?? delay)(this.options.sampleMs ?? 350, signal);
-        interrupted(signal);
-        const verified = await readPosition();
-        interrupted(signal);
-        if (!closeEnough(verified, settled.position, stableTolerance))
-          throw new Error('Position changed while saving preset "' + preset.name + '"');
+        const verified = await confirmSettledPreset(
+          readPosition,
+          settled.position,
+          signal,
+          this.options,
+        );
         if (!verifying) {
           observations.set(preset.id, { before, position: verified });
           if (queue.length === 0) {
             if (presets.length < 3)
               throw new Error("Capture requires at least three presets for distinct approaches.");
-            const order = [...observations.keys()].reverse();
+            const order = [...observations.keys()].toReversed();
             order.push(order.shift()!);
             queue.push(...order.map((id) => presets.find((entry) => entry.id === id)!));
             verifying = true;

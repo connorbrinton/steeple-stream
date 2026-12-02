@@ -5,13 +5,14 @@ import { config } from "./config.js";
 import { SqliteStore } from "./sqliteStore.js";
 import { MediaMtxBackend, type MediaBackendHealth } from "./mediaBackend.js";
 import { MediaMtxManager } from "./mediamtxManager.js";
-import { BroadcastService } from "./broadcastService.js";
+import { BroadcastService, cameraControlSourceFor, presetCameraKey } from "./broadcastService.js";
 import { IngestManager } from "./ingestManager.js";
 import { RtmpsForwarding } from "./rtmpsForwarding.js";
 import { PtzController } from "./ptzController.js";
 import { rl500PresetMatchTolerance } from "./smoothPtz.js";
 import { moveFinitePtz, verifiedFiniteTarget } from "./finitePtz.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
+import { PassivePresetLearning } from "./passivePresetLearning.js";
 import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
 import { PtzTrace } from "./ptzTrace.js";
 import { ManualPtz, cameraVelocity } from "./manualPtz.js";
@@ -26,7 +27,7 @@ import { ScheduleService } from "./scheduleService.js";
 import { AdminCatalogService } from "./adminCatalogService.js";
 import { AccessService } from "./accessService.js";
 import { BroadcastStartResolver } from "./broadcastStartResolver.js";
-import type { PlaybackSession, SceneMode } from "./domain.js";
+import type { Actor, PlaybackSession, SceneMode } from "./domain.js";
 
 const publicDir = path.resolve(import.meta.dirname, "..", "public");
 
@@ -122,6 +123,7 @@ const coordinator = new LocationCommandCoordinator({
   mediaManager: mediamtxManager,
   rtmpsOutput: rtmpsForwarding,
 });
+const passivePresetLearning = new PassivePresetLearning();
 const presetCaptureBatch = new PresetCaptureBatch({
   plan: async () => {
     const state = await store.read();
@@ -159,6 +161,52 @@ let positionPollRunning = false;
 let presetRecallsRunning = 0;
 let presetRecallGeneration = 0;
 const recallResults = new Map<string, { email: string; error: string | null }>();
+async function recallOperatorPreset(
+  presetId: string,
+  actor: Actor,
+  mode: "native" | "smooth",
+  signal: AbortSignal,
+) {
+  const state = await store.read();
+  const target = state.ptz.presets.find((preset) => preset.id === presetId);
+  const source = cameraControlSourceFor(state);
+  const host = traceHost(source);
+  const cameraKey = presetCameraKey(source);
+  const observe =
+    config.ptz.transport === "ndi" && host && target && !target.position
+      ? await passivePresetLearning
+          .prepare(
+            cameraKey,
+            state.ptz.presets,
+            target,
+            () => ptzTrace.read(host, { port: config.ptz.ndiFeedbackPort, timeoutMs: 350 }),
+            signal,
+            async (position) => {
+              if (await service.saveLearnedPresetPosition(target, position, cameraKey, signal)) {
+                coordinator.emit("changed");
+              }
+            },
+          )
+          .catch(() => undefined)
+      : undefined;
+  if (signal.aborted)
+    throw Object.assign(new Error("Preset recall was superseded by another camera command"), {
+      status: 409,
+    });
+  presetCaptureBatch.assertInactive();
+  const result = await coordinator.recallPreset(
+    presetId,
+    actor,
+    target?.position ? mode : "native",
+  );
+  if (observe && !signal.aborted && result.transport.movement === "ndi-preset") {
+    // Passive feedback must not hold open the recall request or turn a successful
+    // native recall into an operator error.
+    void observe().catch(() => {});
+  }
+  return result;
+}
+
 function setCurrentCameraPreset(presetId: string | null) {
   if (currentCameraPreset === presetId) return;
   currentCameraPreset = presetId;
@@ -257,6 +305,7 @@ server.listen(config.port, config.host, () => {
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, async () => {
     server.close();
+    passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
     await manualPtz.stop();
     await ptzTrace.close();
@@ -560,6 +609,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const actor = auth.authorize(req, "administrator", { csrfRequired: true });
     const body = await parseJson(req);
     presetCaptureBatch.assertInactive();
+    passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
     await manualPtz.stop();
     sendJson(res, 200, await coordinator.updateSource(body, actor));
@@ -570,6 +620,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const actor = auth.authorize(req, "administrator", { csrfRequired: true });
     const body = await parseJson(req);
     presetCaptureBatch.assertInactive();
+    passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
     await manualPtz.stop();
     sendJson(res, 200, await coordinator.updateCameraControlSource(body, actor));
@@ -687,6 +738,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   if (method === "POST" && url.pathname === "/api/admin/camera/capture-all") {
     const actor = auth.authorize(req, "administrator", { csrfRequired: true });
+    passivePresetLearning.interrupt();
     sendJson(res, 202, await presetCaptureBatch.start(actor));
     return;
   }
@@ -709,6 +761,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 0)
       throw Object.assign(new Error("Camera control sequence is required"), { status: 400 });
     const state = await store.read();
+    passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
     await manualPtz.move(
       state.cameraControlSource || state.source,
@@ -723,6 +776,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/ptz/stop") {
     auth.authorize(req, "operator", { csrfRequired: true });
     presetCaptureBatch.cancel();
+    passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
     await manualPtz.stop();
     sendJson(res, 200, { stopped: true });
@@ -765,11 +819,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     presetRecallGeneration++;
     presetRecallsRunning++;
     setCurrentCameraPreset(null);
-    const recall = coordinator
-      .recallPreset(String(body.presetId || ""), actor, body.mode || "native")
-      .finally(() => {
+    const presetId = String(body.presetId || "");
+    const signal = passivePresetLearning.begin();
+    const recall = recallOperatorPreset(presetId, actor, body.mode || "native", signal).finally(
+      () => {
         presetRecallsRunning--;
-      });
+      },
+    );
     if (typeof operationId === "string") {
       const finish = (error: string | null) => {
         recallResults.set(operationId, { email: actor.email, error });
