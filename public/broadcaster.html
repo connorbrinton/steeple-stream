@@ -95,6 +95,9 @@
             <div>
               <div class="control-label">Camera</div>
               <div class="ptz-groups" id="ptz-controls"></div>
+              <button class="button compact" id="frame-shot-open" type="button" hidden>
+                Frame shot
+              </button>
               <div id="manual-camera"></div>
             </div>
           </div>
@@ -107,6 +110,26 @@
         Build <code id="app-revision">…</code> · Diagnostics
       </button>
     </footer>
+    <dialog id="frame-shot-dialog" aria-labelledby="frame-shot-title">
+      <h2 id="frame-shot-title">Frame shot</h2>
+      <p class="meta">
+        Drag to aim. Pinch or scroll to zoom. The grid marks areas outside the starting view.
+      </p>
+      <div
+        class="frame-shot-stage"
+        tabindex="0"
+        aria-label="Shot preview. Use arrow keys to aim and plus or minus to zoom."
+      >
+        <canvas hidden></canvas>
+      </div>
+      <p role="status"></p>
+      <div class="frame-shot-actions">
+        <button class="button" id="frame-shot-cancel" type="button">Cancel</button>
+        <button class="button primary" id="frame-shot-confirm" type="button" disabled>
+          Move Camera
+        </button>
+      </div>
+    </dialog>
     <dialog class="diagnostics-dialog" id="diagnostics-dialog" aria-labelledby="diagnostics-title">
       <h2 id="diagnostics-title">Broadcaster diagnostics</h2>
       <p>Versions and offline-cache status for this device. No login details are included.</p>

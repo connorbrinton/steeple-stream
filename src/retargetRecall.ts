@@ -9,7 +9,12 @@ import { forecastRetarget, selectReplacement } from "./retargetModel.js";
 type Result = "recalled" | "superseded" | null;
 type Group = "pan-tilt" | "zoom";
 type Active = { job: Job | null; task: Promise<void>; wake?: () => void };
+type InitialSchedule = (
+  start: PtzPosition,
+  target: PtzPosition,
+) => readonly [number, number, number] | null;
 type Job = {
+  initialSchedule: InitialSchedule;
   target: PtzPosition;
   finish(result: Result): void;
   fail(error: unknown): void;
@@ -31,18 +36,17 @@ export class RetargetRecall {
 
   constructor(
     private open: () => Promise<RetargetHardware>,
-    private initialSchedule: (
-      start: PtzPosition,
-      target: PtzPosition,
-    ) => readonly [number, number, number] | null,
+    private initialSchedule: InitialSchedule,
     private projection?: FramingProjection,
     private tracking = false,
   ) {}
 
-  recall(target: PtzPosition): Promise<Result> {
+  recall(target: PtzPosition, initialSchedule = this.initialSchedule): Promise<Result> {
+    // A custom shot must start at the stationary pose it was composed from.
+    if (this.active && initialSchedule !== this.initialSchedule) return Promise.resolve(null);
     let job!: Job;
     const promise = new Promise<Result>((finish, fail) => {
-      job = { target, finish, fail };
+      job = { target, initialSchedule, finish, fail };
     });
     if (this.active) {
       this.active.job?.finish("superseded");
@@ -130,7 +134,7 @@ export class RetargetRecall {
                   activeSpeeds,
                   this.projection,
                 )
-              : this.initialSchedule(pose, job.target);
+              : job.initialSchedule(pose, job.target);
             if (!schedule) {
               job.finish(null);
               return;

@@ -1,3 +1,4 @@
+import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 const statusDot = document.querySelector("#status-dot")!;
 const statusLabel = document.querySelector("#status-label")!;
@@ -224,6 +225,7 @@ function renderState(state) {
 let coordinatedRecall = false;
 function renderPtzControls(state) {
   coordinatedRecall = state.ptz.coordinatedRecall === true;
+  document.querySelector<HTMLButtonElement>("#frame-shot-open")!.hidden = !coordinatedRecall;
   const cameraReady =
     typeof state.cameraReady === "boolean"
       ? state.cameraReady
@@ -843,6 +845,7 @@ async function registerOfflineShell() {
 
 restorePresets();
 installManualCamera(() => csrfToken);
+installFrameShot(document.querySelector<HTMLElement>("#admin-preview")!, () => csrfToken);
 void registerOfflineShell();
 void connect();
 window.addEventListener("online", () => void connect());

@@ -41,9 +41,7 @@ export function joystickVelocity(dx: number, dy: number, radius: number) {
 export function installManualCamera(csrf: () => string) {
   const host = document.querySelector<HTMLElement>("#manual-camera");
   if (!host) return;
-  host.innerHTML = `<div class="manual-camera-toolbar">
-    <label><input type="checkbox" id="camera-precision"> Precision</label></div>
-    <div class="camera-joysticks">
+  host.innerHTML = `<div class="camera-joysticks">
       <div><div class="control-label">Pan / tilt</div>
         <div class="camera-joystick camera-joystick-pan" role="group" aria-label="Pan and tilt joystick">
           <span class="joystick-origin" aria-hidden="true"></span>
@@ -59,7 +57,6 @@ export function installManualCamera(csrf: () => string) {
     </div>
     <p class="meta">Press anywhere and drag to move. Drag farther for more speed; release to stop.</p>
     <p class="meta" role="status" id="camera-control-status"></p>`;
-  const precision = host.querySelector<HTMLInputElement>("#camera-precision")!;
   const status = host.querySelector<HTMLElement>("#camera-control-status")!;
   const panPad = host.querySelector<HTMLElement>(".camera-joystick-pan")!;
   const zoomPad = host.querySelector<HTMLElement>(".camera-joystick-zoom")!;
@@ -136,6 +133,7 @@ export function installManualCamera(csrf: () => string) {
     if (event.gamepad.index === activePad) reset();
   });
   window.addEventListener("camera-source-changed", reset);
+  window.addEventListener("camera-framing-open", reset);
   document.querySelector("#ptz-controls")?.addEventListener("click", reset, true);
   for (const pad of [panPad, zoomPad]) {
     pad.addEventListener("pointerdown", (event) => {
@@ -186,7 +184,12 @@ export function installManualCamera(csrf: () => string) {
     if (status.textContent !== message) status.textContent = message;
   };
   setInterval(() => {
-    if (document.hidden || !document.hasFocus() || host.closest("[hidden]")) {
+    if (
+      document.hidden ||
+      !document.hasFocus() ||
+      host.closest("[hidden]") ||
+      document.querySelector("#frame-shot-dialog[open]")
+    ) {
       if (wasMoving || activePad !== null || drags.size) reset();
       return;
     }
@@ -212,8 +215,6 @@ export function installManualCamera(csrf: () => string) {
         showStatus("");
       }
     }
-    if (precision.checked)
-      target = { pan: target.pan / 3, tilt: target.tilt / 3, zoom: target.zoom / 3 };
     for (const key of ["pan", "tilt", "zoom"] as const)
       current[key] = target[key] === 0 ? 0 : current[key] + (target[key] - current[key]) * 0.6;
     renderJoysticks();

@@ -1,0 +1,127 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ serviceWorkers: "block" });
+
+const pose = { pan: 0, tilt: 0, zoom: 4000 };
+const calibration = {
+  panPerUnit: 0.001,
+  tiltPerUnit: -0.001,
+  aspectRatio: 16 / 9,
+  wideFocalLength: 0.9,
+  zoomSamples: [
+    { zoom: 0, width: 1 },
+    { zoom: 10000, width: 0.25 },
+  ],
+  panRange: [-300, 300],
+  tiltRange: [-300, 300],
+};
+
+for (const phone of [false, true]) {
+  test.describe(phone ? "phone shot framing" : "desktop shot framing", () => {
+    test.use({
+      hasTouch: phone,
+      viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    });
+    test("composes a shot locally and moves only on confirmation", async ({
+      page,
+      browserName,
+    }) => {
+      test.skip(
+        browserName !== "chromium",
+        "Pinch simulation uses Chromium’s touch input protocol",
+      );
+      const moves = [];
+      await page.route("**/api/state", async (route) => {
+        const original = await route.fetch();
+        const state = await original.json();
+        state.ptz.coordinatedRecall = true;
+        await route.fulfill({ json: state });
+      });
+      await page.route("**/api/ptz/frame", async (route) => {
+        if (route.request().method() === "GET") {
+          await route.fulfill({ json: { pose, calibration } });
+        } else {
+          moves.push(route.request().postDataJSON());
+          await route.fulfill({ json: { moved: true } });
+        }
+      });
+      await page.goto("/broadcasts/stakecenter/broadcaster");
+      const open = page.getByRole("button", { name: "Frame shot", exact: true });
+      await expect(open).toBeVisible();
+      await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 640;
+        canvas.height = 360;
+        const ctx = canvas.getContext("2d");
+        const draw = () => {
+          ctx.fillStyle = "#afbfda";
+          ctx.fillRect(0, 0, 640, 360);
+          ctx.fillStyle = "#474c49";
+          ctx.fillRect(0, 220, 640, 140);
+          ctx.fillStyle = "#a56132";
+          ctx.fillRect(265, 145, 110, 115);
+          ctx.fillStyle = "#e8dad0";
+          for (let x = 24; x < 640; x += 75) ctx.fillRect(x, 275, 36, 40);
+        };
+        const video = document.querySelector("#admin-preview video");
+        video.srcObject = canvas.captureStream(15);
+        video.muted = true;
+        draw();
+        const timer = setInterval(draw, 66);
+        await video.play();
+        clearInterval(timer);
+      });
+      await open.click();
+      const dialog = page.getByRole("dialog", { name: "Frame shot" });
+      const stage = dialog.locator(".frame-shot-stage");
+      const image = stage.locator("canvas");
+      await expect(image).toBeVisible();
+      const original = await image.evaluate((element) => element.style.transform);
+      const box = await stage.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      if (phone) {
+        const touch = await page.context().newCDPSession(page);
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [
+            { id: 1, x: x - 36, y },
+            { id: 2, x: x + 36, y },
+          ],
+        });
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [
+            { id: 1, x: x - 75, y },
+            { id: 2, x: x + 56, y },
+          ],
+        });
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x - 80, y + 20, { steps: 5 });
+        await page.mouse.up();
+        await page.mouse.wheel(0, 80);
+      }
+      await expect
+        .poll(() => image.evaluate((element) => element.style.transform))
+        .not.toBe(original);
+      expect(moves).toHaveLength(0);
+      const confirm = dialog.getByRole("button", { name: "Move Camera" });
+      await expect(confirm).toBeInViewport();
+      await test
+        .info()
+        .attach("framed shot", { body: await dialog.screenshot(), contentType: "image/png" });
+      await confirm.click();
+      await expect(dialog).not.toBeVisible();
+      expect(moves).toHaveLength(1);
+      expect(moves[0].start).toEqual(pose);
+      expect(moves[0].target.zoom).not.toBe(pose.zoom);
+      await open.click();
+      await expect(image).toBeVisible();
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      expect(moves).toHaveLength(1);
+    });
+  });
+}

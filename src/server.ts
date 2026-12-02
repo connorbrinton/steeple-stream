@@ -18,7 +18,7 @@ import {
   verifiedFinitePlan,
 } from "./finitePtz.js";
 import { rl500Presets } from "./rl500Schedules.js";
-import { FramingProjection } from "./framingPath.js";
+import { FramingProjection, type FramingCalibration } from "./framingPath.js";
 import { selectReplacement } from "./retargetModel.js";
 import { RetargetRecall } from "./retargetRecall.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
@@ -42,7 +42,7 @@ import { ScheduleService } from "./scheduleService.js";
 import { AdminCatalogService } from "./adminCatalogService.js";
 import { AccessService } from "./accessService.js";
 import { BroadcastStartResolver } from "./broadcastStartResolver.js";
-import type { Actor, PlaybackSession, SceneMode } from "./domain.js";
+import type { Actor, PlaybackSession, PtzPosition, SceneMode } from "./domain.js";
 
 const finiteCameraHost =
   process.env.STEEPLE_PTZ_FINITE_RECALL === "1"
@@ -82,10 +82,34 @@ const manualPtz = new ManualPtz(
 const retargetCamera =
   finiteCameraHost && process.env.STEEPLE_PTZ_RETARGET === "1" ? finiteCameraHost : null;
 const framingCalibrationFile = process.env.STEEPLE_PTZ_FRAMING_CALIBRATION;
-const framingProjection =
+const framingCalibration: FramingCalibration | undefined =
   retargetCamera && framingCalibrationFile
-    ? new FramingProjection(JSON.parse(readFileSync(framingCalibrationFile, "utf8")))
+    ? JSON.parse(readFileSync(framingCalibrationFile, "utf8"))
     : undefined;
+const framingProjection = framingCalibration
+  ? new FramingProjection(framingCalibration)
+  : undefined;
+
+const sameFramingPose = (a: PtzPosition, b: PtzPosition) =>
+  Math.abs(a.pan - b.pan) <= 2 && Math.abs(a.tilt - b.tilt) <= 2 && Math.abs(a.zoom - b.zoom) <= 2;
+function framingPose(value: unknown): PtzPosition {
+  if (
+    value &&
+    typeof value === "object" &&
+    "pan" in value &&
+    "tilt" in value &&
+    "zoom" in value &&
+    typeof value.pan === "number" &&
+    Number.isSafeInteger(value.pan) &&
+    typeof value.tilt === "number" &&
+    Number.isSafeInteger(value.tilt) &&
+    typeof value.zoom === "number" &&
+    Number.isSafeInteger(value.zoom)
+  )
+    return { pan: value.pan, tilt: value.tilt, zoom: value.zoom };
+  throw Object.assign(new Error("Invalid framing position"), { status: 400 });
+}
+
 const retarget = retargetCamera
   ? new RetargetRecall(
       async () => {
@@ -838,6 +862,80 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/admin/camera/capture-all/cancel") {
     auth.authorize(req, "administrator", { csrfRequired: true });
     sendJson(res, 200, presetCaptureBatch.cancel());
+    return;
+  }
+
+  if ((method === "GET" || method === "POST") && url.pathname === "/api/ptz/frame") {
+    auth.authorize(req, "operator", { csrfRequired: method === "POST" });
+    presetCaptureBatch.assertInactive();
+    const body = method === "POST" ? await parseJson(req) : null;
+    const state = await store.read();
+    if (
+      !retarget ||
+      !retargetCamera ||
+      !framingCalibration?.wideFocalLength ||
+      !framingCalibration.panRange ||
+      !framingCalibration.tiltRange ||
+      !framingProjection ||
+      state.source.type !== "ndi" ||
+      traceHost(state.source) !== retargetCamera ||
+      traceHost(cameraControlSourceFor(state)) !== retargetCamera
+    )
+      throw Object.assign(new Error("Shot framing requires a calibrated preview of this camera."), {
+        status: 409,
+      });
+    if (presetRecallsRunning || probeRunning)
+      throw Object.assign(new Error("Wait for the camera to stop, then try again."), {
+        status: 409,
+      });
+
+    const options = { port: config.ptz.ndiFeedbackPort, timeoutMs: 350 };
+    if (!body) {
+      const first = await ptzTrace.read(retargetCamera, options);
+      const pose = await ptzTrace.read(retargetCamera, options);
+      if (!sameFramingPose(first, pose) || !framingProjection.covers(pose))
+        throw Object.assign(
+          new Error("Start from a stationary shot within the calibrated range."),
+          { status: 409 },
+        );
+      sendJson(res, 200, { pose, calibration: framingCalibration });
+      return;
+    }
+
+    const start = framingPose(body.start);
+    const target = framingPose(body.target);
+    const projection = framingProjection;
+    if (!projection.covers(start) || !projection.covers(target))
+      throw Object.assign(new Error("The shot is outside the calibrated camera range."), {
+        status: 400,
+      });
+    passivePresetLearning.interrupt();
+    presetRecallGeneration++;
+    setCurrentCameraPreset(null);
+    presetRecallsRunning++;
+    try {
+      const result = await retarget.recall(target, (current) => {
+        if (!sameFramingPose(start, current) || !projection.covers(current))
+          throw Object.assign(new Error("The camera moved while framing. Open Frame shot again."), {
+            status: 409,
+          });
+        return selectReplacement(
+          current,
+          { pan: 0, tilt: 0, zoom: 0 },
+          current,
+          target,
+          undefined,
+          projection,
+        );
+      });
+      if (result !== "recalled")
+        throw Object.assign(new Error("The camera did not complete the shot. Check the preview."), {
+          status: 409,
+        });
+      sendJson(res, 200, { moved: true });
+    } finally {
+      presetRecallsRunning--;
+    }
     return;
   }
 
