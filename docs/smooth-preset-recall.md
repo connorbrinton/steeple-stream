@@ -136,3 +136,19 @@ predicted frame-edge error was 0.41% of wide frame width, versus
 predictions on fixed-destination moves, with reversal behavior tested
 in software. Verify in-flight redirects on hardware before relying
 on the estimates to schedule intermediate commands.
+
+### Image-space tracking loss
+
+The planner compares two shot footprints in the calibrated reference
+view at each time on the eased trajectory. Framing loss is the area
+of the symmetric difference divided by the desired shot area.
+Both missing content and extra content count. Each time step is
+weighted equally, so wide shots do not dominate by area alone.
+
+The motion term compares predicted and desired screen-space optical
+flow in the rectangular crop model. It includes translation from
+pan and tilt and scale change from zoom, integrated over the
+normalized image. It uses model predictions and encoder feedback
+instead of computing optical flow from video pixels. Ranking combines
+mean framing loss, peak framing loss, and RMS flow error over the
+entire timeline. Arrival and bounded command checks still apply.

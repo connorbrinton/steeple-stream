@@ -1,7 +1,9 @@
 import { finiteAxisStep, motionAxes as axes } from "./finiteMotionModel.js";
 import type { PtzPosition } from "./domain.js";
 import {
+  frameAreaDisagreement,
   framingPath,
+  screenFlowErrorSquared,
   timedFramingPath,
   type Frame,
   type FramingProjection,
@@ -107,6 +109,11 @@ export function forecastRetarget(
     let peakVisibilityError = 0;
     let peakTimedError = 0;
     let sumSquared = 0;
+    let totalAreaError = 0;
+    let peakAreaError = 0;
+    let totalFlowErrorSquared = 0;
+    let lastFrame = from;
+    let lastReference = from;
     // Score through the same elapsed interval for each candidate on this move.
     // The extra half-second also scores schedules that arrive behind the reference.
     const count = Math.min(positions[0]!.length, Math.ceil((duration + 0.5) / dt));
@@ -114,7 +121,15 @@ export function forecastRetarget(
       const sample = { pan: positions[0]![i]!, tilt: positions[1]![i]!, zoom: positions[2]![i]! };
       const frame = projection.project(sample);
       const { edgeError, visibilityError } = geometry(frame);
-      const { peak, squared } = timed(frame, (i + 1) * dt);
+      const time = (i + 1) * dt;
+      const { peak, squared, reference } = timed(frame, time);
+      const areaError = frameAreaDisagreement(frame, reference);
+      totalAreaError += areaError;
+      peakAreaError = Math.max(peakAreaError, areaError);
+      totalFlowErrorSquared +=
+        screenFlowErrorSquared(lastFrame, frame, lastReference, reference) / dt ** 2;
+      lastFrame = frame;
+      lastReference = reference;
       peakEdgeError = Math.max(peakEdgeError, edgeError);
       peakVisibilityError = Math.max(peakVisibilityError, visibilityError);
       peakTimedError = Math.max(peakTimedError, peak);
@@ -125,6 +140,9 @@ export function forecastRetarget(
       peakVisibilityError,
       peakTimedError,
       rmsTimedError: Math.sqrt(sumSquared / count),
+      meanAreaError: totalAreaError / count,
+      peakAreaError,
+      rmsScreenFlowError: Math.sqrt(totalFlowErrorSquared / count),
     };
   }
   return { schedule, arrival, acceleration, jerk, peakGap, cumulativeGap, incomplete, framing };
@@ -136,7 +154,7 @@ function cost(choice: NonNullable<ReturnType<typeof forecastRetarget>>) {
 
 function framingCost(choice: NonNullable<ReturnType<typeof forecastRetarget>>) {
   const framing = choice.framing!;
-  return framing.rmsTimedError + 0.5 * framing.peakTimedError;
+  return framing.meanAreaError + 0.25 * framing.peakAreaError + 0.5 * framing.rmsScreenFlowError;
 }
 
 export function selectReplacement(

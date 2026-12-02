@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   easedFrame,
+  frameAreaDisagreement,
+  screenFlowErrorSquared,
   framingPath,
   FramingProjection,
   timedFramingPath,
@@ -19,7 +21,8 @@ const projection = new FramingProjection({
     { zoom: 16384, width: 0.35 },
   ],
 });
-const loss = ({ framing }) => framing.rmsTimedError + 0.5 * framing.peakTimedError;
+const loss = ({ framing }) =>
+  framing.meanAreaError + 0.25 * framing.peakAreaError + 0.5 * framing.rmsScreenFlowError;
 const chapel = { pan: -678, tilt: -304, zoom: 0 };
 const pulpit = { pan: -1060, tilt: -70, zoom: 13696 };
 
@@ -93,4 +96,24 @@ test("an in-flight reference keeps the along-path velocity at the start", () => 
   const score = timedFramingPath(from, to, 4, [0.5, 0.5, 0, 0]);
   assert.ok(score([0.005, 10.005, 0, 6], 0.01).peak < 1e-6);
   assert.equal(score(to, 4).squared, 0);
+});
+
+test("frame area disagreement counts a crop and an expanded frame", () => {
+  const desired = [0, 10, 0, 8];
+  assert.equal(frameAreaDisagreement(desired, desired), 0);
+  assert.equal(frameAreaDisagreement([2, 8, 0, 8], desired), 0.4);
+  assert.equal(frameAreaDisagreement([-2, 12, 0, 8], desired), 0.4);
+  assert.equal(frameAreaDisagreement([5, 15, 0, 8], desired), 1);
+});
+
+test("screen motion measures zoom as well as pan and tilt at any time", () => {
+  const wide = [0, 10, 0, 6];
+  const tight = [0, 5, 0, 3];
+  const shiftedWide = [1, 11, 0, 6];
+  const shiftedTight = [1, 6, 0, 3];
+  const enlarged = [-5, 15, -3, 9];
+  assert.ok(Math.abs(screenFlowErrorSquared(wide, shiftedWide, wide, wide) - 0.01) < 1e-8);
+  assert.ok(Math.abs(screenFlowErrorSquared(tight, shiftedTight, tight, tight) - 0.04) < 1e-8);
+  assert.ok(screenFlowErrorSquared(wide, enlarged, wide, wide) > 0);
+  assert.equal(screenFlowErrorSquared(wide, enlarged, wide, enlarged), 0);
 });

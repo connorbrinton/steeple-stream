@@ -128,6 +128,41 @@ export function easedFrame(from: Frame, to: Frame, phase: number): Frame {
   return interpolateFrame(from, to, easedProgress(phase));
 }
 
+/** Symmetric difference normalized by the desired shot, for equal weighting in time. */
+export function frameAreaDisagreement(actual: Frame, desired: Frame): number {
+  const intersection =
+    Math.max(0, Math.min(actual[1], desired[1]) - Math.max(actual[0], desired[0])) *
+    Math.max(0, Math.min(actual[3], desired[3]) - Math.max(actual[2], desired[2]));
+  const actualArea = (actual[1] - actual[0]) * (actual[3] - actual[2]);
+  const desiredArea = (desired[1] - desired[0]) * (desired[3] - desired[2]);
+  return Math.max(0, (actualArea + desiredArea - 2 * intersection) / desiredArea);
+}
+
+/** Mean squared optical-flow difference over a normalized image for the
+ * affine crop model. Pan/tilt supply translation and zoom supplies scale. */
+export function screenFlowErrorSquared(
+  previous: Frame,
+  actual: Frame,
+  desiredPrevious: Frame,
+  desired: Frame,
+) {
+  let error = 0;
+  for (const i of [0, 2]) {
+    const extent = actual[i + 1]! - actual[i]!;
+    const desiredExtent = desired[i + 1]! - desired[i]!;
+    const translation =
+      ((previous[i]! + previous[i + 1]!) / 2 - (actual[i]! + actual[i + 1]!) / 2) / extent;
+    const desiredTranslation =
+      ((desiredPrevious[i]! + desiredPrevious[i + 1]!) / 2 - (desired[i]! + desired[i + 1]!) / 2) /
+      desiredExtent;
+    const scale = (previous[i + 1]! - previous[i]!) / extent;
+    const desiredScale = (desiredPrevious[i + 1]! - desiredPrevious[i]!) / desiredExtent;
+    // Uniform coordinates centered at zero have mean zero and variance 1/12.
+    error += (translation - desiredTranslation) ** 2 + (scale - desiredScale) ** 2 / 12;
+  }
+  return error;
+}
+
 /** One clock for every candidate. A redirect keeps the initial velocity
  * component along the new framing path and eases to rest at the destination. */
 export function timedFramingPath(from: Frame, to: Frame, duration: number, frameVelocity?: Frame) {
@@ -145,6 +180,7 @@ export function timedFramingPath(from: Frame, to: Frame, duration: number, frame
     const reference = interpolateFrame(from, to, progress);
     const errors = frame.map((edge, i) => (edge - reference[i]!) / scale[i]!);
     return {
+      reference,
       peak: Math.max(...errors.map(Math.abs)),
       squared: errors.reduce((sum, error) => sum + error ** 2, 0) / errors.length,
     };
