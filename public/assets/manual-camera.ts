@@ -137,7 +137,6 @@ export function installManualCamera(csrf: () => string) {
   });
   window.addEventListener("camera-source-changed", reset);
   document.querySelector("#ptz-controls")?.addEventListener("click", reset, true);
-  document.querySelector("#stop-camera-motion")?.addEventListener("click", reset, true);
   for (const pad of [panPad, zoomPad]) {
     pad.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || drags.has(pad)) return;

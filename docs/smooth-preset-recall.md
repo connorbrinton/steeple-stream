@@ -32,8 +32,7 @@ server, not the browser.
   guarantee that the camera stops its current native/firmware preset movement.
 - Batch capture is blocked during a live broadcast. Manual movement, individual
   capture, source changes and new preset recalls are blocked while the batch
-  is running, except the existing Stop Camera Motion action, which cancels
-  further captures.
+  is running.
 
 There is no need to capture each preset manually unless you want to override a
 particular saved position or the automatic process cannot confirm it.
@@ -45,7 +44,7 @@ particular saved position or the automatic process cannot confirm it.
 - Pan, tilt, and zoom direction conventions must be verified on hardware. If position feedback moves against the intended direction, motion aborts. The probe alone doesn't verify the movement direction.
 - Capture is from the _current_ physical camera position, so ensure the camera reached the actual preset before saving. If camera-side presets are later edited, recapture the corresponding Steeple Stream positions.
 - An explicit stop is issued on success, interruption, camera-feedback failure, and timeout. The NDI helper watchdog remains 750 ms for manual movement and is extended to 1500 ms for the experimental automated controller to accommodate delayed position feedback. The default transition timeout is 45 seconds.
-- The Broadcaster view provides a **Stop Camera Motion** button. A new preset or manual movement also interrupts an in-flight smooth transition. We never automatically fall back to a firmware recall **after smooth movement has started**, which could otherwise cause an unintended fast movement.
+- A new preset or manual movement interrupts an in-flight smooth transition. We never automatically fall back to a firmware recall **after smooth movement has started**, which could otherwise cause an unintended fast movement.
 - Feedback is provided by the VISCA UDP 1259 endpoint. If another camera uses a different port, set `STEEPLE_NDI_PTZ_FEEDBACK_PORT` to its raw VISCA port.
 - The basic capture/readout path is supported by the current VISCA probe; velocity-control response, physical arrival accuracy, easing and interruption still require RL500 testing before enabling by default.
 

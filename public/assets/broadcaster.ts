@@ -4,7 +4,6 @@ const statusLabel = document.querySelector("#status-label")!;
 const details = document.querySelector("#broadcast-details")!;
 const broadcastControlsGroup = document.querySelector("#broadcast-controls-group")!;
 const ptzControls = document.querySelector("#ptz-controls")!;
-const stopCameraMotion = document.querySelector<HTMLButtonElement>("#stop-camera-motion")!;
 const adminPreview = document.querySelector("#admin-preview")!;
 const previewTransport = document.querySelector<HTMLElement>("#preview-transport")!;
 const previewTransportDetail = document.querySelector<HTMLElement>("#preview-transport-detail")!;
@@ -76,17 +75,6 @@ let latestRecall = 0;
 let pendingSmoothRecall: { operationId: string; finish(error: string | null): void } | null = null;
 let currentPresetId: string | null = null;
 let manualSourceSignature = "";
-
-stopCameraMotion.addEventListener("click", async () => {
-  stopCameraMotion.disabled = true;
-  try {
-    await post("/api/ptz/stop", {}, "POST", false);
-  } catch (error) {
-    console.error("Camera stop failed", error);
-  } finally {
-    stopCameraMotion.disabled = false;
-  }
-});
 
 document.querySelector("#start")!.addEventListener("click", () => startBroadcast());
 document.querySelector("#unit-dialog-cancel")!.addEventListener("click", () => unitDialog.close());
