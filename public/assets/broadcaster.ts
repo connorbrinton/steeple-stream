@@ -802,9 +802,20 @@ async function registerOfflineShell() {
       offlineStatus.textContent = "Offline cache unavailable";
     }
   };
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
+  const refreshUpdate = document.querySelector<HTMLButtonElement>("#refresh-update")!;
+  refreshUpdate.addEventListener("click", () => location.reload());
+  const checkUpdateReady = async () => {
+    const controller = navigator.serviceWorker.controller;
+    if (!controller) return;
+    const revision = await workerCommit(controller);
+    if (controller !== navigator.serviceWorker.controller) return;
+    refreshUpdate.hidden = !/^[0-9a-f]{40}$/i.test(revision) || revision === clientCommit;
+  };
+  const checkInstalledWorker = () => {
     void checkOfflineReady();
-  });
+    void checkUpdateReady();
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", checkInstalledWorker);
   try {
     const registration = await navigator.serviceWorker.register("/sw.js", {
       scope: "/",
@@ -822,10 +833,13 @@ async function registerOfflineShell() {
     };
     registration.addEventListener("updatefound", watchInstaller);
     watchInstaller();
-    void checkOfflineReady();
+    checkInstalledWorker();
 
     // Update checks must never delay app startup or interrupt the operator.
-    const checkForUpdate = () => void registration.update().catch(console.warn);
+    const checkForUpdate = () => {
+      void registration.update().catch(console.warn);
+      void checkUpdateReady();
+    };
     checkForUpdate();
     window.addEventListener("online", checkForUpdate);
     setInterval(

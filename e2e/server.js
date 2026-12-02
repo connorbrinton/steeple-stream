@@ -59,6 +59,10 @@ const broadcasterState = {
 };
 let shuttingDown = false;
 let workerRevision = 0;
+const baseCommit = process.env.STEEPLE_BUILD_COMMIT || process.env.GITHUB_SHA || "development";
+const currentCommit = () =>
+  workerRevision ? workerRevision.toString(16).padStart(40, "0") : baseCommit;
+const replaceCommit = (script) => script.replaceAll(`\`${baseCommit}\``, `\`${currentCommit()}\``);
 function start(command, args, name) {
   const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
   const log = createWriteStream(path.join(artifacts, `${name}.log`));
@@ -212,11 +216,15 @@ server = http.createServer(async (req, res) => {
       await sendStatic(res, path.join(dir, "../public"), "/broadcaster.html");
       return;
     }
-    if (url.pathname === "/sw.js") {
+    if (url.pathname === "/sw.js" || url.pathname === "/build/broadcaster.js") {
       const publicDir = path.join(dir, "../public");
-      const script =
-        (await fs.readFile(path.join(publicDir, "build/sw.js"), "utf8")) +
-        `\n/* simulated deploy ${workerRevision} */\n`;
+      const file = url.pathname === "/sw.js" ? "build/sw.js" : "build/broadcaster.js";
+      let script = replaceCommit(await fs.readFile(path.join(publicDir, file), "utf8"));
+      if (url.pathname === "/sw.js" && workerRevision)
+        script = script.replace(
+          /"revision":"([^"]+)"(,"url":"\/build\/broadcaster.js")/,
+          `"revision":"$1-${workerRevision}"$2`,
+        );
       res.writeHead(200, {
         "content-type": "text/javascript; charset=utf-8",
         "cache-control": "no-cache",
@@ -264,7 +272,7 @@ server = http.createServer(async (req, res) => {
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify({
-          commit: process.env.STEEPLE_BUILD_COMMIT || process.env.GITHUB_SHA || "development",
+          commit: currentCommit(),
         }),
       );
       return;

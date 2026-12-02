@@ -72,7 +72,7 @@ test("cached broadcaster and presets open without an available API", async ({
   await page.reload();
 
   await expect(page.getByRole("button", { name: "Pulpit", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Stop Camera Motion" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Pan and tilt joystick" })).toBeVisible();
   await expect(page.locator("#status-label")).toContainText("Disconnected");
   await context.setOffline(false);
 });
@@ -112,13 +112,17 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
 
 test("a background update offers an operator-controlled refresh", async ({ page }) => {
   await waitForCachedShell(page);
+  const refresh = page.getByRole("button", { name: "Refresh for new version" });
+  await expect(refresh).toBeHidden();
+  const initialCommit = await page.locator("#app-revision").textContent();
   await page.request.post("/fixture/worker-update");
-  await page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.getRegistration();
-    await registration.update();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("online"));
   });
-  await expect(page.locator("#update-notice")).toBeVisible();
-  await page.getByRole("button", { name: "Refresh to update" }).click();
-  await expect(page.locator("#update-notice")).toBeHidden();
+  await expect(refresh).toBeVisible();
+  await expect(page.locator("#app-revision")).toHaveText(initialCommit);
+  await refresh.click();
+  await expect(page.locator("#app-revision")).not.toHaveText(initialCommit);
+  await expect(refresh).toBeHidden();
   await expect(page.getByRole("button", { name: "Play camera preview" })).toBeVisible();
 });
