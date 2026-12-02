@@ -128,6 +128,7 @@ const retarget = retargetCamera
           : null;
       },
       framingProjection,
+      process.env.STEEPLE_PTZ_FRAMING_TRACKER === "1",
     )
   : null;
 const ptzController = new PtzController({

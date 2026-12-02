@@ -152,3 +152,34 @@ normalized image. It uses model predictions and encoder feedback
 instead of computing optical flow from video pixels. Ranking combines
 mean framing loss, peak framing loss, and RMS flow error over the
 entire timeline. Arrival and bounded command checks still apply.
+
+### In-flight framing tracker
+
+`STEEPLE_PTZ_FRAMING_TRACKER=1` enables an experimental controller
+when a camera has framing calibration and timestamped pose estimation.
+It seeds the eased frame trajectory once per request. During the
+move it evaluates nearby pan/tilt speed settings on a receding
+horizon using the latest model-based position and velocity. A
+candidate must lower predicted framing and screen-motion error
+without materially delaying arrival.
+
+A correction only changes pan and tilt speeds. It resends the same
+finite destination and leaves the lens command alone. Corrections
+are at least 350 ms apart and capped at six per request. Stale or
+high-uncertainty observations suppress corrections, so the finite
+command already in flight can continue. A redirect discards the old
+reference and generates a new one from the estimated moving state.
+The observed encoder position still verifies arrival.
+
+In isolated hardware tests, both Chapel-to-Pulpit tracker runs
+sent two corrections and lowered mean area disagreement from
+38–39% to 30–34%, with comparable arrival times. The reverse trials
+sent no additional commands and showed run-to-run timing variation.
+The tracker is disabled in production.
+
+Two additional hardware runs redirected the move to Chapel 650 ms
+and 1400 ms after the first command. Both superseded the earlier
+request without sending a subsequent old-goal command, and both
+verified Chapel at the endpoint. The first harness attempt stopped
+before sending motion when the read-only preflight did not finish
+within its wait window.

@@ -3,7 +3,8 @@ import type { PtzPosition } from "./domain.js";
 import type { FramingProjection } from "./framingPath.js";
 import { FinitePoseEstimator } from "./finitePoseEstimator.js";
 import type { ViscaPositionSample } from "./viscaProbe.js";
-import { selectReplacement } from "./retargetModel.js";
+import { FramingTracker } from "./framingTracker.js";
+import { forecastRetarget, selectReplacement } from "./retargetModel.js";
 
 type Result = "recalled" | "superseded" | null;
 type Group = "pan-tilt" | "zoom";
@@ -35,6 +36,7 @@ export class RetargetRecall {
       target: PtzPosition,
     ) => readonly [number, number, number] | null,
     private projection?: FramingProjection,
+    private tracking = false,
   ) {}
 
   recall(target: PtzPosition): Promise<Result> {
@@ -106,6 +108,7 @@ export class RetargetRecall {
       let speeds: readonly [number, number] = [12, 6];
       let activeSpeeds = speeds;
       let velocity = { pan: 0, tilt: 0, zoom: 0 };
+      let tracker: FramingTracker | null = null;
       while (performance.now() < deadline) {
         const time = performance.now();
         const job: Job | null = active.job;
@@ -114,6 +117,7 @@ export class RetargetRecall {
 
         if (job !== dispatched && (!job || fresh)) {
           queue = [];
+          tracker = null;
           stable = 0;
           dispatched = job;
           if (job) {
@@ -130,6 +134,32 @@ export class RetargetRecall {
             if (!schedule) {
               job.finish(null);
               return;
+            }
+            if (this.tracking && estimator && this.projection) {
+              const estimate = prediction ?? estimator.predict(time);
+              if (
+                this.projection.covers(estimate.pose) &&
+                this.projection.covers(job.target) &&
+                this.projection.covers(expected)
+              ) {
+                const forecast = forecastRetarget(
+                  estimate.pose,
+                  estimate.velocity,
+                  expected,
+                  job.target,
+                  schedule,
+                  activeSpeeds,
+                );
+                if (forecast && forecast.arrival >= 0.8)
+                  tracker = new FramingTracker(
+                    this.projection,
+                    estimate.pose,
+                    estimate.velocity,
+                    job.target,
+                    time,
+                    forecast.arrival + 0.125,
+                  );
+              }
             }
             const [pan, tilt, offset] = schedule;
             speeds = [pan, tilt];
@@ -159,6 +189,17 @@ export class RetargetRecall {
           queue.shift();
           sent = true;
           continue;
+        }
+        if (!next && fresh && prediction && job && job === dispatched && time - lastPacket >= 350) {
+          const correction = tracker?.update(time, prediction, activeSpeeds);
+          if (correction) {
+            lastPacket = performance.now();
+            await hardware.send("pan-tilt", job.target, correction);
+            estimator?.sent("pan-tilt", job.target, correction, lastPacket);
+            activeSpeeds = correction;
+            stable = 0;
+            continue;
+          }
         }
         if (!job && !sent) return;
         if (!pending) {
