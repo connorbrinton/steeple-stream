@@ -5,7 +5,8 @@ const statusLabel = document.querySelector("#status-label")!;
 const details = document.querySelector("#broadcast-details")!;
 const broadcastControlsGroup = document.querySelector("#broadcast-controls-group")!;
 const ptzControls = document.querySelector("#ptz-controls")!;
-const adminPreview = document.querySelector("#admin-preview")!;
+const adminPreview = document.querySelector<HTMLElement>("#admin-preview")!;
+const reframeShot = document.querySelector<HTMLButtonElement>("#frame-shot-open")!;
 const previewTransport = document.querySelector<HTMLElement>("#preview-transport")!;
 const previewTransportDetail = document.querySelector<HTMLElement>("#preview-transport-detail")!;
 const unitDialog = document.querySelector<HTMLDialogElement>("#unit-dialog")!;
@@ -69,6 +70,7 @@ let csrfToken = "";
 let sessionReady = false;
 let sessionPending = false;
 let previewRequested = false;
+let previewPlaying = false;
 let previewAssets: Promise<void> | null = null;
 const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
 let presetSignature = "";
@@ -200,6 +202,10 @@ function renderState(state) {
   document.querySelector("#chapel")!.classList.toggle("active", broadcast.mode === "chapel");
   document.querySelector("#sacrament")!.classList.toggle("active", broadcast.mode === "sacrament");
   if (previewRequested && window.SteeplePlayer) renderPreview(state);
+  else if (!previewRequested) {
+    const playback = broadcast.playback || state.preview;
+    if (playback?.hlsUrl || playback?.webrtcUrl) requestPreview();
+  }
   renderPtzControls(state);
   try {
     localStorage.setItem(
@@ -225,7 +231,7 @@ function renderState(state) {
 let coordinatedRecall = false;
 function renderPtzControls(state) {
   coordinatedRecall = state.ptz.coordinatedRecall === true;
-  document.querySelector<HTMLButtonElement>("#frame-shot-open")!.hidden = !coordinatedRecall;
+  reframeShot.hidden = !coordinatedRecall || !previewPlaying;
   const cameraReady =
     typeof state.cameraReady === "boolean"
       ? state.cameraReady
@@ -352,14 +358,23 @@ function renderCurrentPreset() {
   }
 }
 
-function markPreviewPlaying() {
-  window.SteepleEarlyPlay?.playing();
+function setPreviewPlaying(playing: boolean) {
+  previewPlaying = playing;
+  reframeShot.hidden = !coordinatedRecall || !playing;
+  if (playing) window.SteepleEarlyPlay?.playing();
 }
 
-function observePreviewVideo(video: HTMLVideoElement) {
-  video.addEventListener("playing", markPreviewPlaying);
-  if (!video.paused && video.readyState >= 2) markPreviewPlaying();
-  return () => video.removeEventListener("playing", markPreviewPlaying);
+for (const event of ["playing", "pause", "waiting", "emptied", "ended", "error"]) {
+  adminPreview.addEventListener(
+    event,
+    (update) => {
+      const video = update.target;
+      if (!(video instanceof HTMLVideoElement) || video.classList.contains("webrtc-prewarm"))
+        return;
+      setPreviewPlaying(event === "playing");
+    },
+    true,
+  );
 }
 
 function showPreviewTransport(info) {
@@ -396,6 +411,7 @@ function showPreviewTransport(info) {
 
 function renderPreview(state) {
   if (window.SteeplePlayer.renderPreviewStatus(adminPreview, state.source)) {
+    setPreviewPlaying(false);
     showPreviewTransport({
       transport: "unavailable",
       reason: "No camera video source configured.",
@@ -419,25 +435,28 @@ function renderPreview(state) {
   if (hlsUrl && webrtcUrl) {
     window.SteeplePlayer.renderHybridLive(adminPreview, playback, {
       autoplay: true,
+      startMuted: true,
+      onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
       controls: false,
       timeline: false,
       timeoutMs: 4000,
       streamKey,
       onTransport: showPreviewTransport,
-      onVideo: observePreviewVideo,
-      onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
     });
     return;
   }
   if (webrtcUrl) {
     window.SteeplePlayer.renderWebRtc(adminPreview, webrtcUrl, {
       autoplay: true,
+      startMuted: true,
+      onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
       controls: false,
       timeoutMs: 4000,
       streamKey,
       retry: true,
       onTransport: showPreviewTransport,
     }).catch(() => {
+      setPreviewPlaying(false);
       window.SteeplePlayer.renderSlate(
         adminPreview,
         "Preview Waiting",
@@ -449,12 +468,15 @@ function renderPreview(state) {
   if (hlsUrl) {
     window.SteeplePlayer.renderHls(adminPreview, hlsUrl, {
       autoplay: true,
+      startMuted: true,
+      onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
       controls: false,
       streamKey,
       onTransport: showPreviewTransport,
     });
     return;
   }
+  setPreviewPlaying(false);
   showPreviewTransport({ transport: "unavailable", reason: "No playback URL configured." });
   window.SteeplePlayer.renderSlate(
     adminPreview,
@@ -518,6 +540,7 @@ function loadPreview(): Promise<void> {
 
 function requestPreview() {
   previewRequested = true;
+  window.SteepleEarlyPlay?.waiting();
   void loadPreview()
     .then(() => {
       if (latestState) renderPreview(latestState);

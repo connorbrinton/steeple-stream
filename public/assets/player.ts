@@ -28,7 +28,7 @@ window.SteeplePlayer = {
     video.autoplay = Boolean(options.autoplay);
     video.playsInline = true;
     video.steepleObserverCleanup = options.onVideo?.(video);
-    renderVideoFrame(container, video, "WebRTC");
+    renderVideoFrame(container, video, "WebRTC", options.startMuted);
     monitorPlayback(container, video, options);
     const connect = async () => {
       options.onTransport?.({ transport: "connecting" });
@@ -86,7 +86,7 @@ window.SteeplePlayer = {
     video.autoplay = Boolean(options.autoplay);
     video.playsInline = true;
     video.steepleObserverCleanup = options.onVideo?.(video);
-    renderVideoFrame(container, video, "HLS");
+    renderVideoFrame(container, video, "HLS", options.startMuted);
     options.onTransport?.({ transport: "hls" });
 
     attachHls(container, video, hlsUrl, options);
@@ -375,7 +375,7 @@ function renderHybridPlayer(container, playback, options: any = {}) {
   video.playsInline = true;
   wrapper.append(video);
   container.replaceChildren(wrapper);
-  attachVolumeControls(wrapper, video);
+  attachVolumeControls(wrapper, video, options.startMuted);
 
   // Read only the playlist, not a second video stream. Until it advertises
   // dated segments, do not promise viewers a rewind range we cannot locate.
@@ -729,13 +729,13 @@ function removeCurrentMedia(container, video) {
   container.querySelector(".playback-status")?.remove();
 }
 
-function renderVideoFrame(container, video, transportLabel) {
+function renderVideoFrame(container, video, transportLabel, startMuted = false) {
   video.steepleIsLive = transportLabel !== "Replay";
   const wrapper = document.createElement("div");
   wrapper.className = "live-player";
   wrapper.append(video);
   container.replaceChildren(wrapper);
-  attachVolumeControls(wrapper, video);
+  attachVolumeControls(wrapper, video, startMuted);
 }
 
 const volumeStorageKey = "steeple-stream:audio";
@@ -760,11 +760,17 @@ function readAudioPreference() {
   return audioPreference;
 }
 
-function attachVolumeControls(wrapper, video) {
+const previewAudio = new WeakSet<HTMLVideoElement>();
+
+function attachVolumeControls(wrapper, video, startMuted = false) {
   const preference = readAudioPreference();
-  video.volume = preference.volume;
-  video.muted = preference.muted;
+  if (!startMuted || !previewAudio.has(video)) {
+    video.volume = preference.volume;
+    video.muted = startMuted || preference.muted;
+    if (startMuted) previewAudio.add(video);
+  }
   const save = () => {
+    if (startMuted) return;
     audioPreference = { volume: video.volume, muted: video.muted };
     try {
       localStorage.setItem(volumeStorageKey, JSON.stringify(audioPreference));
@@ -772,7 +778,10 @@ function attachVolumeControls(wrapper, video) {
       /* Optional storage. */
     }
   };
-  const dispose = window.SteepleComponent.mount(wrapper, video, preference);
+  const dispose = window.SteepleComponent.mount(wrapper, video, {
+    volume: video.volume,
+    muted: video.muted,
+  });
   video.addEventListener("volumechange", save);
   video.steepleUiCleanup = () => {
     video.removeEventListener("volumechange", save);

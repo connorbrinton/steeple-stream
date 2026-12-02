@@ -920,7 +920,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const result = await retarget.recall(target, (current) => {
         if (!sameFramingPose(start, current) || !projection.covers(current))
           throw Object.assign(
-            new Error("The camera moved while framing. Open Reframe shot again."),
+            new Error("The camera moved while framing. Open Reframe Shot again."),
             {
               status: 409,
             },

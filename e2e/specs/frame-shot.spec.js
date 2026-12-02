@@ -50,9 +50,8 @@ for (const phone of [false, true]) {
         }
       });
       await page.goto("/broadcasts/stakecenter/broadcaster");
-      const open = page.getByRole("button", { name: "Reframe shot", exact: true });
-      await expect(open).toBeVisible();
-      await expect(open).toHaveCSS("opacity", "0");
+      const open = page.getByRole("button", { name: "Reframe Shot", exact: true });
+      await expect(open).toBeHidden();
       const reveal = async () => {
         await page.locator(".preview-panel").dispatchEvent("pointerdown", {
           pointerType: phone ? "touch" : "mouse",
@@ -82,9 +81,10 @@ for (const phone of [false, true]) {
         await video.play();
         clearInterval(timer);
       });
+      await expect(open).toBeVisible();
       await reveal();
       await open.click();
-      const dialog = page.getByRole("dialog", { name: "Reframe shot" });
+      const dialog = page.getByRole("dialog", { name: "Reframe Shot" });
       const stage = dialog.locator(".frame-shot-stage");
       const image = stage.locator(".frame-shot-image");
       await expect(image).toBeVisible();

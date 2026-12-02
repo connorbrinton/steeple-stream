@@ -36,10 +36,10 @@
     blocked() {
       overlay.hidden = false;
       button.textContent = "Play camera preview";
-      message.textContent = "Tap to start audio and video.";
+      message.textContent = "Tap to start the preview.";
     },
     waiting() {
-      if (requested) message.textContent = "Connecting to camera…";
+      message.textContent = "Connecting to camera…";
     },
   };
 })();
