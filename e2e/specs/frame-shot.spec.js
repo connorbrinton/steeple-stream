@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
 
-const pose = { pan: 0, tilt: 0, zoom: 4000 };
+const pose = { pan: -110, tilt: -90, zoom: 4000 };
 const calibration = {
   panPerUnit: 0.001,
   tiltPerUnit: -0.001,
@@ -31,6 +31,7 @@ for (const phone of [false, true]) {
         "Pinch simulation uses Chromium’s touch input protocol",
       );
       const moves = [];
+      let editorOpenAtMove;
       await page.route("**/api/state", async (route) => {
         const original = await route.fetch();
         const state = await original.json();
@@ -41,6 +42,9 @@ for (const phone of [false, true]) {
         if (route.request().method() === "GET") {
           await route.fulfill({ json: { pose, calibration } });
         } else {
+          editorOpenAtMove = await page
+            .locator("#frame-shot-dialog")
+            .evaluate((element) => element.open);
           moves.push(route.request().postDataJSON());
           await route.fulfill({ json: { moved: true } });
         }
@@ -74,9 +78,14 @@ for (const phone of [false, true]) {
       await open.click();
       const dialog = page.getByRole("dialog", { name: "Frame shot" });
       const stage = dialog.locator(".frame-shot-stage");
-      const image = stage.locator("canvas");
+      const image = stage.locator(".frame-shot-image");
       await expect(image).toBeVisible();
       const original = await image.evaluate((element) => element.style.transform);
+      expect(
+        await image.evaluate(
+          (element) => new DOMMatrix(getComputedStyle(element).transform).isIdentity,
+        ),
+      ).toBe(true);
       const box = await stage.boundingBox();
       const x = box.x + box.width / 2;
       const y = box.y + box.height / 2;
@@ -115,7 +124,8 @@ for (const phone of [false, true]) {
         .attach("framed shot", { body: await dialog.screenshot(), contentType: "image/png" });
       await confirm.click();
       await expect(dialog).not.toBeVisible();
-      expect(moves).toHaveLength(1);
+      await expect.poll(() => moves.length).toBe(1);
+      expect(editorOpenAtMove).toBe(false);
       expect(moves[0].start).toEqual(pose);
       expect(moves[0].target.zoom).not.toBe(pose.zoom);
       await open.click();

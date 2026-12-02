@@ -37,6 +37,12 @@
                 </div>
               </div>
             </div>
+            <div class="frame-shot-preview-controls">
+              <button class="button compact" id="frame-shot-open" type="button" hidden>
+                Frame shot
+              </button>
+              <span id="frame-shot-move-status" role="status" hidden></span>
+            </div>
             <div class="preview-start" id="preview-start">
               <button class="button primary" id="preview-play" type="button">
                 Play camera preview
@@ -98,9 +104,6 @@
             <div>
               <div class="control-label">Camera</div>
               <div class="ptz-groups" id="ptz-controls"></div>
-              <button class="button compact" id="frame-shot-open" type="button" hidden>
-                Frame shot
-              </button>
               <div id="manual-camera"></div>
             </div>
           </div>
@@ -123,7 +126,8 @@
         tabindex="0"
         aria-label="Shot preview. Use arrow keys to aim and plus or minus to zoom."
       >
-        <canvas hidden></canvas>
+        <canvas class="frame-shot-grid" aria-hidden="true" hidden></canvas>
+        <canvas class="frame-shot-image" aria-hidden="true" hidden></canvas>
       </div>
       <p role="status"></p>
       <div class="frame-shot-actions">

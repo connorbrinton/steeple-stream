@@ -3,11 +3,78 @@ import type { PtzPosition } from "../../src/domain.js";
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+type Vector = readonly [number, number, number];
+
+function cameraBasis(yaw: number, pitch: number): readonly [Vector, Vector, Vector] {
+  const cy = Math.cos(yaw),
+    sy = Math.sin(yaw),
+    cp = Math.cos(pitch),
+    sp = Math.sin(pitch);
+  return [
+    [cy, 0, -sy],
+    [-sy * sp, cp, -cy * sp],
+    [sy * cp, sp, cy * cp],
+  ];
+}
+
+const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+function drawSphereGrid(
+  grid: HTMLCanvasElement,
+  basis: readonly [Vector, Vector, Vector],
+  yaw: number,
+  pitch: number,
+  focal: number,
+  step: number,
+) {
+  const width = grid.clientWidth,
+    height = grid.clientHeight;
+  if (grid.width !== width || grid.height !== height) {
+    grid.width = width;
+    grid.height = height;
+  }
+  const context = grid.getContext("2d")!;
+  context.clearRect(0, 0, width, height);
+  context.strokeStyle = "rgba(198, 217, 225, 0.28)";
+  context.beginPath();
+  // Draw meridians and parallels on the same viewing sphere as the captured image.
+  const span = Math.atan(Math.hypot(width, height) / (2 * focal)) * 1.5;
+  for (const meridian of [false, true]) {
+    const center = meridian ? yaw : pitch;
+    for (let line = Math.floor((center - span) / step); line <= (center + span) / step; line++) {
+      let drawing = false;
+      for (let index = 0; index <= 40; index++) {
+        const variable = (meridian ? pitch : yaw) + span * (index / 20 - 1);
+        const longitude = meridian ? line * step : variable;
+        const latitude = meridian ? variable : line * step;
+        const ray: Vector = [
+          Math.sin(longitude) * Math.cos(latitude),
+          Math.sin(latitude),
+          Math.cos(longitude) * Math.cos(latitude),
+        ];
+        const depth = dot(basis[2], ray);
+        if (depth <= 0.1) {
+          drawing = false;
+          continue;
+        }
+        const x = width / 2 + (focal * dot(basis[0], ray)) / depth;
+        const y = height / 2 + (focal * dot(basis[1], ray)) / depth;
+        if (drawing) context.lineTo(x, y);
+        else context.moveTo(x, y);
+        drawing = true;
+      }
+    }
+  }
+  context.stroke();
+}
+
 export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   const open = document.querySelector<HTMLButtonElement>("#frame-shot-open")!;
   const dialog = document.querySelector<HTMLDialogElement>("#frame-shot-dialog")!;
   const stage = dialog.querySelector<HTMLElement>(".frame-shot-stage")!;
-  const image = stage.querySelector("canvas")!;
+  const image = stage.querySelector<HTMLCanvasElement>(".frame-shot-image")!;
+  const grid = stage.querySelector<HTMLCanvasElement>(".frame-shot-grid")!;
+  const moveStatus = document.querySelector<HTMLElement>("#frame-shot-move-status")!;
   const status = dialog.querySelector<HTMLElement>("[role=status]")!;
   const confirm = dialog.querySelector<HTMLButtonElement>("#frame-shot-confirm")!;
   const cancel = dialog.querySelector<HTMLButtonElement>("#frame-shot-cancel")!;
@@ -26,24 +93,37 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   }
 
   function render() {
-    if (!shot) return;
+    if (!shot || !stage.clientWidth) return;
     const { pose, calibration } = shot;
     const from = projection.project(pose);
     const to = projection.project(target);
     const sourceFocal = stage.clientWidth / (2 * Math.tan((from[1] - from[0]) / 2));
     const targetFocal = stage.clientWidth / (2 * Math.tan((to[1] - to[0]) / 2));
-    const yaw = (target.pan - pose.pan) * calibration.panPerUnit;
-    const pitch = (target.tilt - pose.tilt) * calibration.tiltPerUnit;
-    const cy = Math.cos(yaw),
-      sy = Math.sin(yaw),
-      cp = Math.cos(pitch),
-      sp = Math.sin(pitch);
+    const yaw = target.pan * calibration.panPerUnit;
+    const pitch = target.tilt * calibration.tiltPerUnit;
+    const source = cameraBasis(
+      pose.pan * calibration.panPerUnit,
+      pose.tilt * calibration.tiltPerUnit,
+    );
+    const view = cameraBasis(yaw, pitch);
+    const rotate = (axis: Vector): Vector => [
+      dot(axis, source[0]),
+      dot(axis, source[1]),
+      dot(axis, source[2]),
+    ];
+    const [x, y, z] = [rotate(view[0]), rotate(view[1]), rotate(view[2])] as const;
+    const unchanged =
+      pose.pan === target.pan && pose.tilt === target.tilt && pose.zoom === target.zoom;
     const scale = targetFocal / sourceFocal;
-    // Perspective projection of the frozen image plane into the proposed camera view.
-    image.style.transform = `matrix3d(${scale * cy}, ${-scale * sp * sy}, 0, ${(cp * sy) / sourceFocal},
-      0, ${scale * cp}, 0, ${sp / sourceFocal},
+    // Unproject each source pixel onto the viewing sphere, then project into
+    // the target camera. Pure rotation makes this mapping a homography.
+    image.style.transform = unchanged
+      ? "none"
+      : `matrix3d(${scale * x[0]}, ${scale * y[0]}, 0, ${z[0] / sourceFocal},
+      ${scale * x[1]}, ${scale * y[1]}, 0, ${z[1] / sourceFocal},
       0, 0, 1, 0,
-      ${-targetFocal * sy}, ${-targetFocal * sp * cy}, 0, ${cp * cy})`;
+      ${targetFocal * x[2]}, ${targetFocal * y[2]}, 0, ${z[2]})`;
+    drawSphereGrid(grid, view, yaw, pitch, targetFocal, Math.PI / 36);
     confirm.disabled =
       submitting || (["pan", "tilt", "zoom"] as const).every((axis) => pose[axis] === target[axis]);
   }
@@ -67,6 +147,8 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   }
 
   open.addEventListener("click", async () => {
+    if (submitting) return;
+    moveStatus.hidden = true;
     const video = Array.from(preview.querySelectorAll("video")).find(
       (candidate) => candidate.readyState >= 2 && candidate.getBoundingClientRect().width > 0,
     );
@@ -89,8 +171,9 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       target = { ...data.pose };
       image.width = video.videoWidth;
       image.height = video.videoHeight;
+      stage.style.aspectRatio = `${image.width} / ${image.height}`;
       image.getContext("2d")!.drawImage(video, 0, 0);
-      image.hidden = false;
+      image.hidden = grid.hidden = false;
       status.textContent = "";
       render();
     } catch (error) {
@@ -147,15 +230,12 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   new ResizeObserver(render).observe(stage);
 
   cancel.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("cancel", (event) => {
-    if (submitting) event.preventDefault();
-  });
   dialog.addEventListener("close", () => {
     reading?.abort();
     reading = undefined;
     shot = undefined;
     pointers.clear();
-    image.hidden = true;
+    image.hidden = grid.hidden = true;
     confirm.disabled = true;
     open.focus();
   });
@@ -164,27 +244,29 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   });
   confirm.addEventListener("click", async () => {
     if (!shot || submitting) return;
-    submitting = cancel.disabled = confirm.disabled = true;
-    status.textContent = "Moving camera…";
+    submitting = open.disabled = true;
+    const start = shot.pose;
+    const rounded = {
+      pan: Math.round(target.pan),
+      tilt: Math.round(target.tilt),
+      zoom: Math.round(target.zoom),
+    };
+    dialog.close();
+    moveStatus.textContent = "Moving camera…";
+    moveStatus.hidden = false;
     try {
-      const rounded = {
-        pan: Math.round(target.pan),
-        tilt: Math.round(target.tilt),
-        zoom: Math.round(target.zoom),
-      };
       await request({
         method: "POST",
         headers: { "content-type": "application/json", "x-steeple-csrf": csrf() },
-        body: JSON.stringify({ start: shot.pose, target: rounded }),
+        body: JSON.stringify({ start, target: rounded }),
         signal: AbortSignal.timeout(16000),
       });
-      dialog.close();
+      moveStatus.hidden = true;
     } catch (error) {
-      status.textContent =
+      moveStatus.textContent =
         error instanceof Error ? error.message : "Check the preview before trying again.";
-      shot = undefined;
     } finally {
-      submitting = cancel.disabled = false;
+      submitting = open.disabled = false;
     }
   });
 }
