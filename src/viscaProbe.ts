@@ -109,13 +109,13 @@ async function inquire(
   inquiry: Inquiry,
   sequence: number,
   timeoutMs: number,
-): Promise<{ body: Buffer; ms: number } | null> {
+): Promise<{ body: Buffer; ms: number; sampledAt: number } | null> {
   const socket = dgram.createSocket("udp4");
   const packet = viscaInquiryPacket(commands[inquiry], sequence, protocol);
   const started = performance.now();
   return new Promise((resolve) => {
     let done = false;
-    const finish = (result: { body: Buffer; ms: number } | null) => {
+    const finish = (result: { body: Buffer; ms: number; sampledAt: number } | null) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -129,8 +129,10 @@ async function inquire(
       const body = viscaResponseBody(data, sequence, protocol);
       if (!body || body[0] !== 0x90 || body.at(-1) !== 0xff) return;
       if ((body[1]! & 0xf0) === 0x40) return; // ACK, not the inquiry response
-      if ((body[1]! & 0xf0) === 0x50) finish({ body, ms: performance.now() - started });
-      else if ((body[1]! & 0xf0) === 0x60) finish(null); // camera rejected inquiry
+      if ((body[1]! & 0xf0) === 0x50) {
+        const ms = performance.now() - started;
+        finish({ body, ms, sampledAt: started + ms / 2 });
+      } else if ((body[1]! & 0xf0) === 0x60) finish(null); // camera rejected inquiry
     });
     socket.send(packet, port, host, (error) => {
       if (error) finish(null);
@@ -229,6 +231,19 @@ export async function readViscaPosition(
   host: string,
   options: { port?: number; timeoutMs?: number } = {},
 ): Promise<Position> {
+  return (await readViscaPositionSample(host, options)).pose;
+}
+
+export interface ViscaPositionSample {
+  pose: Position;
+  sampledAt: Position;
+  uncertaintyMs: Position;
+}
+
+export async function readViscaPositionSample(
+  host: string,
+  options: { port?: number; timeoutMs?: number } = {},
+): Promise<ViscaPositionSample> {
   if (!isPrivateCameraIp(host)) throw new Error("Camera address must be private IPv4");
   const port = options.port ?? 1259;
   const timeoutMs = options.timeoutMs ?? 650;
@@ -236,5 +251,9 @@ export async function readViscaPosition(
   if (!pt) throw new Error("VISCA pan/tilt position inquiry failed");
   const zoom = await inquire(host, port, "raw-visca-udp", "zoom", 2, timeoutMs);
   if (!zoom) throw new Error("VISCA zoom position inquiry failed");
-  return { ...decodePanTilt(pt.body), zoom: decodeZoom(zoom.body) };
+  return {
+    pose: { ...decodePanTilt(pt.body), zoom: decodeZoom(zoom.body) },
+    sampledAt: { pan: pt.sampledAt, tilt: pt.sampledAt, zoom: zoom.sampledAt },
+    uncertaintyMs: { pan: pt.ms / 2, tilt: pt.ms / 2, zoom: zoom.ms / 2 },
+  };
 }

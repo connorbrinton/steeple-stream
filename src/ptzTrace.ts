@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { PtzPosition } from "./domain.js";
-import { readViscaPosition } from "./viscaProbe.js";
+import { readViscaPositionSample, type ViscaPositionSample } from "./viscaProbe.js";
 
 const compress = promisify(gzip);
 const now = () => Number(process.hrtime.bigint()) / 1e6;
@@ -23,7 +23,7 @@ type Camera = {
   failures: number;
   recent: Row[];
   episode?: Episode;
-  pending?: Promise<PtzPosition>;
+  pending?: Promise<ViscaPositionSample>;
 };
 
 const samePosition = (a: PtzPosition, b: PtzPosition) =>
@@ -39,7 +39,9 @@ export class PtzTrace {
 
   constructor(
     private directory: string | null,
-    private query: typeof readViscaPosition = readViscaPosition,
+    private query: (
+      ...args: Parameters<typeof readViscaPositionSample>
+    ) => Promise<PtzPosition | ViscaPositionSample> = readViscaPositionSample,
     private isPaused: () => boolean = () => false,
   ) {}
 
@@ -79,14 +81,35 @@ export class PtzTrace {
     }
   }
 
-  read(host: string, options: { port?: number; timeoutMs?: number }): Promise<PtzPosition> {
-    if (!this.enabled || this.closed) return this.query(host, options);
+  async read(host: string, options: { port?: number; timeoutMs?: number }): Promise<PtzPosition> {
+    return (await this.readSample(host, options)).pose;
+  }
+
+  readSample(
+    host: string,
+    options: { port?: number; timeoutMs?: number },
+  ): Promise<ViscaPositionSample> {
+    const query = async () => {
+      const started = performance.now();
+      const result = await this.query(host, options);
+      if ("pose" in result) return result;
+      const end = performance.now();
+      const middle = (started + end) / 2;
+      const radius = (end - started) / 2;
+      return {
+        pose: result,
+        sampledAt: { pan: middle, tilt: middle, zoom: middle },
+        uncertaintyMs: { pan: radius, tilt: radius, zoom: radius },
+      };
+    };
+    if (!this.enabled || this.closed) return query();
     const state = this.state(host);
     if (state.pending) return state.pending;
     const started = now();
-    const promise = this.query(host, options)
-      .then((position) => {
-        if (this.closed) return position;
+    const promise = query()
+      .then((sample) => {
+        if (this.closed) return sample;
+        const position = sample.pose;
         const ended = now();
         const changed = !!state.position && !samePosition(state.position, position);
         state.stable = changed ? 1 : state.stable + 1;
@@ -100,7 +123,7 @@ export class PtzTrace {
           [ended, "position", started, position.pan, position.tilt, position.zoom],
           changed,
         );
-        return position;
+        return sample;
       })
       .catch((error: unknown) => {
         if (!this.closed) {

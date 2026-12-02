@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { PtzPosition } from "./domain.js";
 import type { FramingProjection } from "./framingPath.js";
+import { FinitePoseEstimator } from "./finitePoseEstimator.js";
+import type { ViscaPositionSample } from "./viscaProbe.js";
 import { selectReplacement } from "./retargetModel.js";
 
 type Result = "recalled" | "superseded" | null;
@@ -13,6 +15,7 @@ type Job = {
 };
 export interface RetargetHardware {
   read(): Promise<PtzPosition>;
+  readSample?(): Promise<ViscaPositionSample>;
   send(group: Group, target: PtzPosition, speeds: readonly [number, number]): Promise<void>;
   close(): void;
 }
@@ -84,6 +87,7 @@ export class RetargetRecall {
       let pose = initial;
       const expected = { ...pose };
       let lastFeedback = performance.now();
+      const estimator = hardware.readSample ? new FinitePoseEstimator(pose, lastFeedback) : null;
       let deadline = lastFeedback + 12000;
       let lastPacket = -Infinity;
       let dispatched: Job | null = null;
@@ -91,7 +95,12 @@ export class RetargetRecall {
       let sent = false;
       const min = { ...pose };
       const max = { ...pose };
-      type Feedback = { pose: PtzPosition | null; began: number; at: number };
+      type Feedback = {
+        pose: PtzPosition | null;
+        sample?: ViscaPositionSample;
+        began: number;
+        at: number;
+      };
       let pending: Promise<Feedback> | null = null;
       let queue: { group: Group; at: number }[] = [];
       let speeds: readonly [number, number] = [12, 6];
@@ -100,7 +109,9 @@ export class RetargetRecall {
       while (performance.now() < deadline) {
         const time = performance.now();
         const job: Job | null = active.job;
-        const fresh = time - lastFeedback < 250;
+        const prediction = sent ? estimator?.predict(time) : undefined;
+        const fresh = time - lastFeedback < 250 && (!prediction || prediction.ageMs < 250);
+
         if (job !== dispatched && (!job || fresh)) {
           queue = [];
           stable = 0;
@@ -108,8 +119,8 @@ export class RetargetRecall {
           if (job) {
             const schedule = sent
               ? selectReplacement(
-                  pose,
-                  velocity,
+                  prediction?.pose ?? pose,
+                  prediction?.velocity ?? velocity,
                   expected,
                   job.target,
                   activeSpeeds,
@@ -142,6 +153,7 @@ export class RetargetRecall {
           }
           lastPacket = performance.now();
           await hardware.send(next.group, job.target, speeds);
+          estimator?.sent(next.group, job.target, speeds, lastPacket);
           if (next.group === "pan-tilt") activeSpeeds = speeds;
           for (const axis of moving) expected[axis] = job.target[axis];
           queue.shift();
@@ -151,14 +163,19 @@ export class RetargetRecall {
         if (!job && !sent) return;
         if (!pending) {
           const began = performance.now();
-          pending = hardware
-            .read()
-            .catch(() => null)
-            .then((value) => ({
-              pose: value,
-              began,
-              at: performance.now(),
-            }));
+          pending = hardware.readSample
+            ? hardware.readSample().then(
+                (sample) => ({ pose: sample.pose, sample, began, at: performance.now() }),
+                () => ({ pose: null, began, at: performance.now() }),
+              )
+            : hardware
+                .read()
+                .catch(() => null)
+                .then((value) => ({
+                  pose: value,
+                  began,
+                  at: performance.now(),
+                }));
         }
         const wake = new Promise<null>((resolve) => {
           active.wake = () => resolve(null);
@@ -168,6 +185,12 @@ export class RetargetRecall {
         delete active.wake;
         if (!reading) continue;
         pending = null;
+        if (reading.sample)
+          estimator?.observe(
+            reading.sample.pose,
+            reading.sample.sampledAt,
+            reading.sample.uncertaintyMs,
+          );
         if (reading.pose) {
           const dt = (reading.at - lastFeedback) / 1000;
           if (dt >= 0.025 && dt <= 0.4) {

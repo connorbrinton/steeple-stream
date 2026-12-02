@@ -23,7 +23,12 @@ import { selectReplacement } from "./retargetModel.js";
 import { RetargetRecall } from "./retargetRecall.js";
 import { PresetCaptureBatch } from "./presetCaptureBatch.js";
 import { PassivePresetLearning } from "./passivePresetLearning.js";
-import { configuredCameraHost, probeVisca, readViscaPosition } from "./viscaProbe.js";
+import {
+  configuredCameraHost,
+  probeVisca,
+  readViscaPosition,
+  readViscaPositionSample,
+} from "./viscaProbe.js";
 import { PtzTrace } from "./ptzTrace.js";
 import { ManualPtz, cameraVelocity } from "./manualPtz.js";
 import { parseJson, proxyHttp, sendJson, sendStatic } from "./httpUtils.js";
@@ -52,7 +57,7 @@ const ptzTrace = new PtzTrace(
   process.env.STEEPLE_PTZ_TRACE_DIR === "0"
     ? null
     : process.env.STEEPLE_PTZ_TRACE_DIR || path.join(config.dataDir, "ptz-traces"),
-  readViscaPosition,
+  readViscaPositionSample,
   () => probeRunning,
 );
 function traceHost(source: Parameters<typeof configuredCameraHost>[0]) {
@@ -91,6 +96,9 @@ const retarget = retargetCamera
           port,
           () => ptzTrace.read(retargetCamera, { port, timeoutMs: 220 }),
           (event) => ptzTrace.command(retargetCamera, event),
+          process.env.STEEPLE_PTZ_POSE_ESTIMATOR === "1"
+            ? () => ptzTrace.readSample(retargetCamera, { port, timeoutMs: 220 })
+            : undefined,
         );
       },
       (start, target) => {

@@ -1,3 +1,4 @@
+import { finiteAxisStep, motionAxes as axes } from "./finiteMotionModel.js";
 import type { PtzPosition } from "./domain.js";
 import {
   framingPath,
@@ -6,13 +7,6 @@ import {
   type FramingProjection,
 } from "./framingPath.js";
 
-const axes = ["pan", "tilt", "zoom"] as const;
-// RL500 finite-move identification, fitted independently of retarget trials.
-const parameters = [
-  { gain: 12.27, exponent: 1.335, lag: 0.29, braking: 19009 },
-  { gain: 22.29, exponent: 0.73, lag: 0.095, braking: 8214 },
-  { gain: 4023.1, exponent: 0, lag: 0.117, braking: 8626 },
-] as const;
 const dt = 0.05;
 const scale = [128, 128, 1024] as const;
 const usable = [12, 12, 64] as const;
@@ -45,14 +39,12 @@ export function forecastRetarget(
   const changePanTilt = target.pan !== previous.pan || target.tilt !== previous.tilt;
   const changeZoom = target.zoom !== previous.zoom;
   for (const [i, axis] of axes.entries()) {
-    const model = parameters[i]!;
     const both = changePanTilt && changeZoom;
     const launch = both
       ? (i === 2 ? Math.max(0, schedule[2]) : Math.max(0, -schedule[2])) / 1000
       : 0;
     const speed = i === 2 ? 1 : schedule[i]!;
-    const cap = model.gain * speed ** model.exponent;
-    const ongoingCap = i === 2 ? cap : model.gain * (activeSpeeds?.[i] ?? speed) ** model.exponent;
+    const ongoingSpeed = i === 2 ? 1 : (activeSpeeds?.[i] ?? speed);
     let p = pose[axis],
       v = velocity[axis],
       a = 0;
@@ -65,17 +57,9 @@ export function forecastRetarget(
     for (let t = 0; t < 9; t += dt) {
       const ongoing = t < launch || !(i === 2 ? changeZoom : changePanTilt);
       const destination = ongoing ? previous[axis] : target[axis];
-      const error = destination - p;
-      const rate =
-        i === 2 ? cap * Math.exp(-0.925 * (p / 16384 - 0.5)) : ongoing ? ongoingCap : cap;
-      const requested =
-        Math.sign(error) * Math.min(rate, Math.sqrt(2 * model.braking * Math.abs(error)));
-      let updated = v + (requested - v) * (1 - Math.exp(-dt / model.lag));
-      const step = updated * dt;
-      if (error * step > 0 && Math.abs(step) >= Math.abs(error)) {
-        p = destination;
-        updated = 0;
-      } else p += step;
+      const state = finiteAxisStep(axis, p, v, destination, ongoing ? ongoingSpeed : speed, dt);
+      p = state.position;
+      const updated = state.velocity;
       if (p < lower || p > upper) return null;
       const nextAcceleration = (updated - v) / (dt * scale[i]!);
       acceleration = Math.max(acceleration, Math.abs(nextAcceleration));

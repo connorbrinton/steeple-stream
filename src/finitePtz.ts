@@ -158,6 +158,7 @@ export function openRetargetHardware(
   port: number,
   read: () => Promise<PtzPosition>,
   trace: (event: Event) => void,
+  readSample?: RetargetHardware["readSample"],
 ): RetargetHardware {
   const socket = dgram.createSocket("udp4");
   let failure: Error | undefined;
@@ -175,6 +176,7 @@ export function openRetargetHardware(
   });
   return {
     read,
+    readSample,
     async send(group, target, [pan, tilt]) {
       if (failure) throw failure;
       const packet =

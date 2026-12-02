@@ -106,3 +106,33 @@ in-motion scores project encoder readings through the calibrated
 geometry. The endpoint edge measurements came from registered
 camera frames. The reverse move retained the current schedule
 after a slower framing candidate failed to improve anchoring.
+
+### Model-based position estimate
+
+The finite-command estimator predicts encoder position and velocity
+using the same dynamics as the planner. It records command history,
+corrects the predicted state at the time of each position sample,
+then reapplies later commands when predicting the current state.
+Pan/tilt and zoom have separate timestamps because the camera is
+queried sequentially. Timing uncertainty reduces the weight of a
+sample during rapid motion.
+
+The optional `STEEPLE_PTZ_POSE_ESTIMATOR=1` setting uses this state to
+seed replacement planning. The existing freshness gate also checks
+estimated sample age. Arrival and the motion envelope still use
+actual encoder readings. The estimator exposes position uncertainty
+for future tracker constraints. The runtime flag does not add
+intermediate framing commands.
+
+After building the server, run
+`node scripts/replay-pose-estimator.mjs CALIBRATION TRACE...` on
+bounded hardware trial traces. The `--pan-tilt-age-ms` option checks
+sensitivity on older traces that recorded only combined receipt
+times. Replay held out each next reading until after scoring its
+prediction. On 20 Chapel/Pulpit moves and 480 readings, mean
+predicted frame-edge error was 0.41% of wide frame width, versus
+1.39% with velocity extrapolation. Across the 114 gaps of at least
+250 ms, those figures were 0.79% and 3.24%. These are retrospective
+predictions on fixed-destination moves, with reversal behavior tested
+in software. Verify in-flight redirects on hardware before relying
+on the estimates to schedule intermediate commands.
