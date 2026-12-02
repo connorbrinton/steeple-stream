@@ -84,6 +84,7 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   let target: PtzPosition;
   let submitting = false;
   let reading: AbortController | undefined;
+  let limitToastTimer: ReturnType<typeof setTimeout>;
   const pointers = new Map<number, Point>();
 
   async function request(options?: RequestInit) {
@@ -174,10 +175,14 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       tilt: clamp(tilt, ...tiltRange!),
       zoom,
     };
-    status.textContent =
-      Math.abs(pan - target.pan) > 0.01 || Math.abs(tilt - target.tilt) > 0.01
-        ? "Reached the framing limit in this direction."
-        : "";
+    if (Math.abs(pan - target.pan) > 0.01 || Math.abs(tilt - target.tilt) > 0.01) {
+      const message = "Reached the framing limit in this direction.";
+      if (status.textContent !== message) status.textContent = message;
+      clearTimeout(limitToastTimer);
+      limitToastTimer = setTimeout(() => {
+        status.textContent = "";
+      }, 1800);
+    }
     render();
   }
 
@@ -277,6 +282,8 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
 
   cancel.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
+    clearTimeout(limitToastTimer);
+    status.textContent = "";
     reading?.abort();
     reading = undefined;
     shot = undefined;

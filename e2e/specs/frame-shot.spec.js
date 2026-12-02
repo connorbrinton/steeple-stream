@@ -152,10 +152,13 @@ for (const phone of [false, true]) {
       await reveal();
       await open.click();
       await expect(image).toBeVisible();
+      const previewBeforeLimit = await stage.boundingBox();
       for (let i = 0; i < 35; i++) await stage.press("ArrowRight");
       await expect(dialog.getByRole("status")).toHaveText(
         "Reached the framing limit in this direction.",
       );
+      expect(await stage.boundingBox()).toEqual(previewBeforeLimit);
+      await expect(dialog.getByRole("status")).toBeHidden();
       await dialog.getByRole("button", { name: "Cancel" }).click();
       expect(moves).toHaveLength(1);
 

@@ -1703,6 +1703,29 @@ video {
   pointer-events: none;
 }
 
+.frame-shot-toast {
+  position: absolute;
+  z-index: 1;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgb(17 24 29 / 90%);
+  color: white;
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.frame-shot-toast:empty {
+  visibility: hidden;
+}
+
 .frame-shot-actions {
   display: flex;
   justify-content: flex-end;
