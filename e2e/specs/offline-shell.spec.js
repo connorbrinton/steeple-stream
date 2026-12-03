@@ -146,3 +146,31 @@ test("a reconnected event stream offers one refresh without waiting for polling"
   await expect(page.locator("#diag-ui-commit")).not.toHaveText(initialCommit);
   await expect(refresh).toBeHidden();
 });
+
+for (const mode of ["google", "access"]) {
+  test(`an expired ${mode} session opens sign-in from the cached shell`, async ({ page }) => {
+    await waitForCachedShell(page);
+    await page.request.post(`/fixture/session?mode=${mode}`);
+    try {
+      await page.reload();
+      await expect(page).toHaveURL(
+        /\/auth\/login\?returnTo=%2Fbroadcasts%2Fstakecenter%2Fbroadcaster$/,
+      );
+      await expect(page.getByText("Sign in", { exact: true })).toBeVisible();
+    } finally {
+      await page.request.post("/fixture/session?mode=active");
+    }
+  });
+}
+
+test("returning to an open broadcaster checks for a session that expired", async ({ page }) => {
+  await waitForCachedShell(page);
+  await expect(page.locator("html")).toHaveAttribute("data-control-session-ready", "true");
+  await page.request.post("/fixture/session?mode=access");
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page).toHaveURL(/\/auth\/login\?/);
+  } finally {
+    await page.request.post("/fixture/session?mode=active");
+  }
+});

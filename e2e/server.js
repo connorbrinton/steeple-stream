@@ -60,6 +60,7 @@ const broadcasterState = {
 let shuttingDown = false;
 let workerRevision = 0;
 let workerEventsEnabled = false;
+let fixtureSession = "active";
 const workerEventStreams = new Set();
 const baseCommit = process.env.STEEPLE_BUILD_COMMIT || process.env.GITHUB_SHA || "development";
 const currentCommit = () =>
@@ -284,6 +285,25 @@ server = http.createServer(async (req, res) => {
           commit: currentCommit(),
         }),
       );
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/fixture/session") {
+      fixtureSession = url.searchParams.get("mode") || "active";
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.pathname === "/auth/login") {
+      res.writeHead(200, { "content-type": "text/plain" }).end("Sign in");
+      return;
+    }
+    if (["/api/session", "/api/state"].includes(url.pathname) && fixtureSession !== "active") {
+      if (fixtureSession === "access") {
+        res.writeHead(302, { location: "https://access.example.test/cdn-cgi/access/login" }).end();
+      } else {
+        res
+          .writeHead(401, { "content-type": "application/json" })
+          .end('{"error":"Authentication required"}');
+      }
       return;
     }
     if (url.pathname === "/api/session") {

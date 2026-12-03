@@ -69,6 +69,7 @@ let latestPreviewSignature = "";
 let csrfToken = "";
 let sessionReady = false;
 let sessionPending = false;
+let signInPending = false;
 let previewRequested = false;
 let previewPlaying = false;
 let previewAssets: Promise<void> | null = null;
@@ -151,18 +152,26 @@ function isUnitSelection(
   return payload.code === "unit-selection-required" && Array.isArray(payload.units);
 }
 
+function redirectIfSignedOut(response: Response): boolean {
+  // A manual fetch exposes Cloudflare Access's cross-origin login redirect
+  // as an opaque redirect, without trying to follow it through CORS.
+  if (response.status !== 401 && response.type !== "opaqueredirect") return false;
+  if (!signInPending) {
+    signInPending = true;
+    const returnTo = encodeURIComponent(location.pathname + location.search);
+    location.replace(`/auth/login?returnTo=${returnTo}`);
+  }
+  return true;
+}
+
 async function refresh() {
   const response = await fetch("/api/state", {
     cache: "no-store",
+    redirect: "manual",
     signal: AbortSignal.timeout(6000),
   });
-  if (!response.ok) {
-    if (response.status === 401) {
-      location.href = "/auth/login";
-      return;
-    }
-    throw new Error(`Could not refresh camera state: ${response.status}`);
-  }
+  if (redirectIfSignedOut(response)) return;
+  if (!response.ok) throw new Error(`Could not refresh camera state: ${response.status}`);
   renderState(await response.json());
 
   // A slow health/preview endpoint must not delay camera controls.
@@ -558,20 +567,19 @@ if (window.SteepleEarlyPlay?.requested) requestPreview();
 let checkForUpdate = () => {};
 
 async function connect() {
-  if (sessionPending || sessionReady) return;
+  if (sessionPending || signInPending) return;
   sessionPending = true;
   try {
     const response = await fetch("/api/session", {
       cache: "no-store",
+      redirect: "manual",
       signal: AbortSignal.timeout(6000),
     });
-    if (response.status === 401) {
-      location.href = "/auth/login";
-      return;
-    }
+    if (redirectIfSignedOut(response)) return;
     if (!response.ok) throw new Error(`Session request failed: ${response.status}`);
     const principal = await response.json();
     csrfToken = principal.csrfToken;
+    if (sessionReady) return;
     sessionReady = true;
     document.documentElement.dataset.controlSessionReady = "true";
     void refresh().catch(console.error);
@@ -594,6 +602,7 @@ async function connect() {
     events.addEventListener("error", () => {
       currentPresetId = null;
       renderCurrentPreset();
+      void connect();
     });
     events.addEventListener("state", (event) => renderState(JSON.parse(event.data)));
     events.addEventListener("health", (event) => {
@@ -893,6 +902,7 @@ installFrameShot(document.querySelector<HTMLElement>("#admin-preview")!, () => c
 void registerOfflineShell();
 void connect();
 window.addEventListener("online", () => void connect());
+window.addEventListener("focus", () => void connect());
 setInterval(() => {
   if (!sessionReady) void connect();
 }, 8000);

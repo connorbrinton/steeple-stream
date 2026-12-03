@@ -34,7 +34,7 @@ import { ManualPtz, cameraVelocity } from "./manualPtz.js";
 import { parseJson, proxyHttp, sendJson, sendStatic } from "./httpUtils.js";
 import { SourceDiscoveryService } from "./sourceDiscoveryService.js";
 import { LocationCommandCoordinator } from "./commandCoordinator.js";
-import { AuthService } from "./authService.js";
+import { AuthService, safeReturnPath } from "./authService.js";
 import { ObsEndpointManager } from "./obsEndpointManager.js";
 import { buildSourceCatalog } from "./sourceCatalog.js";
 import { AppRateLimiter, clientIp } from "./rateLimit.js";
@@ -492,10 +492,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.end();
       return;
     }
+    const returnTo =
+      url.searchParams.get("returnTo") || `/broadcasts/${config.channelId}/broadcaster`;
+    if (url.pathname === "/auth/login" && auth.authenticate(req)) {
+      res.writeHead(302, { location: safeReturnPath(returnTo, config.channelId) });
+      res.end();
+      return;
+    }
     await rateLimiter.authStartFor(req, config.auth);
-    const target = await auth.begin(
-      url.searchParams.get("returnTo") || `/broadcasts/${config.channelId}/broadcaster`,
-    );
+    const target = await auth.begin(returnTo);
     res.writeHead(302, { location: target.href });
     res.end();
     return;
