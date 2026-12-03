@@ -74,7 +74,11 @@ for (const clickPlay of [true, false]) {
         const protocol = page.locator("#preview-connection-status");
         const reframe = page.getByRole("button", { name: "Reframe Shot" });
         const controls = preview.locator(".player-bar");
-        await expect(preview.locator("media-play-button, media-pip-button")).toHaveCount(0);
+        await expect(
+          preview.locator(
+            "media-play-button, media-pip-button, media-time-range, media-volume-range",
+          ),
+        ).toHaveCount(0);
         await expect(video).toHaveAttribute("disablepictureinpicture", "");
         await video.click();
         await expect.poll(() => video.evaluate((element) => element.paused)).toBe(false);
@@ -87,6 +91,11 @@ for (const clickPlay of [true, false]) {
         await page.locator("header").hover();
         await expect(protocol).toHaveCSS("opacity", "1");
         await expect(reframe).toHaveCSS("opacity", "1");
+        await expect(protocol).toHaveCSS("opacity", "0");
+        await expect(reframe).toHaveCSS("opacity", "0");
+        await expect(controls).toHaveCSS("opacity", "0");
+        await video.dispatchEvent("waiting");
+        await video.dispatchEvent("playing");
         await expect(protocol).toHaveCSS("opacity", "0");
         await expect(reframe).toHaveCSS("opacity", "0");
         await expect(controls).toHaveCSS("opacity", "0");

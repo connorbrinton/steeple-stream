@@ -128,8 +128,12 @@ media-controller[data-touch] {
   --media-control-height: 24px;
   --media-control-padding: 10px;
 }
+media-controller[data-live-only] .player-bar {
+  justify-content: space-between;
+}
+
 media-controller[data-touch] .desktop-play,
-media-controller[data-touch] .player-volume {
+media-controller[data-touch]:not([data-live-only]) .player-volume {
   display: none;
 }
 media-controller[data-touch] .touch-play {

@@ -36,30 +36,29 @@ window.SteepleComponent = {
       element.addEventListener(type, callback, { ...options, signal: listeners.signal });
     const bar = document.createElement("media-control-bar");
     bar.className = "player-bar";
-    bar.innerHTML =
-      '<media-play-button class="desktop-play"></media-play-button><div class="player-volume"><media-mute-button></media-mute-button><media-volume-range></media-volume-range></div><span class="player-time"></span><media-time-range aria-label="Seek"></media-time-range><button class="player-live" type="button">Live</button><div class="player-actions"><media-captions-button></media-captions-button><media-pip-button></media-pip-button><media-fullscreen-button></media-fullscreen-button></div>';
+    bar.innerHTML = liveOnly
+      ? '<div class="player-volume"><media-mute-button></media-mute-button></div><div class="player-actions"><media-captions-button></media-captions-button><media-fullscreen-button></media-fullscreen-button></div>'
+      : '<media-play-button class="desktop-play"></media-play-button><div class="player-volume"><media-mute-button></media-mute-button><media-volume-range></media-volume-range></div><span class="player-time"></span><media-time-range aria-label="Seek"></media-time-range><button class="player-live" type="button">Live</button><div class="player-actions"><media-captions-button></media-captions-button><media-pip-button></media-pip-button><media-fullscreen-button></media-fullscreen-button></div>';
     const center = document.createElement("media-play-button");
     center.className = "touch-play";
     center.slot = "centered-chrome";
     const top = document.createElement("div");
     top.className = "player-top";
     top.slot = "top-chrome";
-    const position = bar.querySelector(".player-time")!,
-      range = bar.querySelector("media-time-range")!;
-    const liveButton = bar.querySelector(".player-live")!,
+    const position = bar.querySelector(".player-time"),
+      range = bar.querySelector("media-time-range"),
+      liveButton = bar.querySelector(".player-live"),
       actions = bar.querySelector(".player-actions")!;
-    bar.querySelector("media-volume-range")!.range.step = "0.05";
-    range.hidden = live && !timeline;
-    liveButton.hidden = !live || !timeline;
-    liveButton.disabled = !timeline;
-    listen(liveButton, "click", () => timeline?.goLive());
-    controller.append(top, bar);
-    if (liveOnly) {
-      bar.querySelector("media-play-button")?.remove();
-      actions.querySelector("media-pip-button")?.remove();
-    } else {
-      controller.append(center);
+    const volume = bar.querySelector("media-volume-range");
+    if (volume) volume.range.step = "0.05";
+    if (range) range.hidden = live && !timeline;
+    if (liveButton) {
+      liveButton.hidden = !live || !timeline;
+      liveButton.disabled = !timeline;
+      listen(liveButton, "click", () => timeline?.goLive());
     }
+    if (!liveOnly) controller.append(top, center);
+    controller.append(bar);
     for (const element of [top, center, bar]) element.setAttribute("noautohide", "");
     let dragging = false,
       pendingSeek: number | null = null,
@@ -92,12 +91,13 @@ window.SteepleComponent = {
         broadcast = timeline?.getState(),
         current = state.mediaCurrentTime || 0;
       actions.querySelector("media-captions-button")!.hidden = !state.mediaSubtitlesList?.length;
-      position.textContent = live
-        ? timeline
-          ? timeLabel(current)
-          : ""
-        : timeLabel(current) + " / " + timeLabel(state.mediaDuration);
-      if (broadcast) {
+      if (position)
+        position.textContent = live
+          ? timeline
+            ? timeLabel(current)
+            : ""
+          : timeLabel(current) + " / " + timeLabel(state.mediaDuration);
+      if (broadcast && range && liveButton) {
         range.toggleAttribute("disabled", !broadcast.available);
         range.title = broadcast.available
           ? "Available from " + timeLabel(broadcast.start) + " after meeting start"
@@ -107,8 +107,8 @@ window.SteepleComponent = {
         liveButton.dataset.live = String(broadcast.live);
       }
       const duration = (state.mediaDuration || 0) - (broadcast?.start || 0);
-      if (duration > 0) range.range.step = String(Math.min(1, 5 / duration));
-      controller.toggleAttribute("data-paused", Boolean(state.mediaPaused));
+      if (range && duration > 0) range.range.step = String(Math.min(1, 5 / duration));
+      controller.toggleAttribute("data-paused", !liveOnly && Boolean(state.mediaPaused));
       if (!dragging) for (const callback of subscribers) callback(state);
     };
     const seek = (time) =>
@@ -140,13 +140,14 @@ window.SteepleComponent = {
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => {
         const focused = controller.matches(liveOnly ? ":has(:focus-visible)" : ":focus-within");
-        if (!dragging && !video.paused && !focused) controller.setAttribute("data-hidden", "");
+        if (!dragging && (liveOnly || !video.paused) && !focused)
+          controller.setAttribute("data-hidden", "");
       }, 3000);
     };
     const setTouch = (value) => {
       touch = value;
       controller.toggleAttribute("data-touch", value);
-      const parent = value ? top : bar;
+      const parent = value && !liveOnly ? top : bar;
       if (actions.parentElement !== parent) parent.append(actions);
       reveal();
     };
@@ -175,18 +176,21 @@ window.SteepleComponent = {
       });
     listen(controller, "focusin", reveal);
     listen(controller, "focusout", reveal);
-    listen(video, "pause", reveal);
-    listen(video, "playing", reveal);
-    listen(
-      range,
-      "pointerdown",
-      () => {
-        dragging = true;
-        pendingSeek = null;
-        reveal();
-      },
-      { capture: true },
-    );
+    if (!liveOnly) {
+      listen(video, "pause", reveal);
+      listen(video, "playing", reveal);
+    }
+    if (range)
+      listen(
+        range,
+        "pointerdown",
+        () => {
+          dragging = true;
+          pendingSeek = null;
+          reveal();
+        },
+        { capture: true },
+      );
     const finishSeek = () => {
       if (!dragging) return;
       dragging = false;

@@ -373,13 +373,14 @@ function setPreviewPlaying(playing: boolean) {
   if (playing) window.SteepleEarlyPlay?.playing();
 }
 
-for (const event of ["playing", "pause", "waiting", "emptied", "ended", "error"]) {
+for (const event of ["playing", "emptied", "ended", "error"]) {
   adminPreview.addEventListener(
     event,
     (update) => {
       const video = update.target;
       if (!(video instanceof HTMLVideoElement) || video.classList.contains("webrtc-prewarm"))
         return;
+      if (event === "emptied" && adminPreview.querySelector(".webrtc-prewarm-visible")) return;
       setPreviewPlaying(event === "playing");
     },
     true,
