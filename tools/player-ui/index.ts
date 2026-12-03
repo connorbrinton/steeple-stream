@@ -14,13 +14,18 @@ const timeLabel = (seconds) => {
 };
 
 window.SteepleComponent = {
-  mount(wrapper: HTMLElement, video: HTMLVideoElement) {
+  mount(wrapper: HTMLElement, video: HTMLVideoElement, { liveOnly = false } = {}) {
     const timeline = video.steepleTimeline,
       live = video.steepleIsLive;
     const controller = document.createElement("media-controller");
     controller.className = "component-player";
     for (const attr of ["noautohide", "gesturesdisabled", "nodefaultstore"])
       controller.setAttribute(attr, "");
+    if (liveOnly) {
+      controller.setAttribute("nohotkeys", "");
+      controller.setAttribute("data-live-only", "");
+    }
+    const activitySurface = (liveOnly && wrapper.closest(".preview-panel")) || controller;
     controller.fullscreenElement = wrapper;
     video.controls = false;
     video.slot = "media";
@@ -48,7 +53,13 @@ window.SteepleComponent = {
     liveButton.hidden = !live || !timeline;
     liveButton.disabled = !timeline;
     listen(liveButton, "click", () => timeline?.goLive());
-    controller.append(top, center, bar);
+    controller.append(top, bar);
+    if (liveOnly) {
+      bar.querySelector("media-play-button")?.remove();
+      actions.querySelector("media-pip-button")?.remove();
+    } else {
+      controller.append(center);
+    }
     for (const element of [top, center, bar]) element.setAttribute("noautohide", "");
     let dragging = false,
       pendingSeek: number | null = null,
@@ -112,6 +123,7 @@ window.SteepleComponent = {
         return () => subscribers.delete(callback);
       },
       dispatch(event) {
+        if (liveOnly && ["mediapauserequest", "mediaseekrequest"].includes(event.type)) return;
         if (event.type === "mediaseekrequest") {
           if (dragging) pendingSeek = event.detail;
           else seek(event.detail);
@@ -127,8 +139,8 @@ window.SteepleComponent = {
       controller.removeAttribute("data-hidden");
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => {
-        if (!dragging && !video.paused && !controller.matches(":focus-within"))
-          controller.setAttribute("data-hidden", "");
+        const focused = controller.matches(liveOnly ? ":has(:focus-visible)" : ":focus-within");
+        if (!dragging && !video.paused && !focused) controller.setAttribute("data-hidden", "");
       }, 3000);
     };
     const setTouch = (value) => {
@@ -140,7 +152,7 @@ window.SteepleComponent = {
     };
     setTouch(touch);
     listen(
-      controller,
+      activitySurface,
       "pointerdown",
       (event) => {
         setTouch(event.pointerType === "touch" || event.pointerType === "pen");
@@ -148,18 +160,19 @@ window.SteepleComponent = {
       },
       { capture: true },
     );
-    listen(controller, "pointermove", (event) => {
+    listen(activitySurface, "pointermove", (event) => {
       if (event.pointerType === "mouse") {
         if (touch) setTouch(false);
         reveal();
       }
     });
-    listen(video, "click", () => {
-      if (!touch) {
-        if (video.paused) video.play().catch(() => {});
-        else video.pause();
-      }
-    });
+    if (!liveOnly)
+      listen(video, "click", () => {
+        if (!touch) {
+          if (video.paused) video.play().catch(() => {});
+          else video.pause();
+        }
+      });
     listen(controller, "focusin", reveal);
     listen(controller, "focusout", reveal);
     listen(video, "pause", reveal);

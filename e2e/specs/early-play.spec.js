@@ -29,7 +29,7 @@ for (const clickPlay of [true, false]) {
               hlsUrl: "/hls/live/index.m3u8",
               webrtcUrl: "/webrtc/live-webrtc/whep",
             },
-            ptz: { presets: [] },
+            ptz: { presets: [], coordinatedRecall: true },
           }),
         });
       });
@@ -68,6 +68,29 @@ for (const clickPlay of [true, false]) {
           .evaluate((video) => video.muted),
       ).toBe(true);
       expect(await page.evaluate(() => window.SteepleEarlyPlay.requested)).toBe(clickPlay);
+      if (!clickPlay) {
+        const preview = page.locator("#admin-preview");
+        const video = preview.locator("media-controller video");
+        const protocol = page.locator("#preview-connection-status");
+        const reframe = page.getByRole("button", { name: "Reframe Shot" });
+        const controls = preview.locator(".player-bar");
+        await expect(preview.locator("media-play-button, media-pip-button")).toHaveCount(0);
+        await expect(video).toHaveAttribute("disablepictureinpicture", "");
+        await video.click();
+        await expect.poll(() => video.evaluate((element) => element.paused)).toBe(false);
+        await video.evaluate((element) => element.pause());
+        await expect.poll(() => video.evaluate((element) => element.paused)).toBe(false);
+        await video.hover();
+        await expect(protocol).toHaveCSS("opacity", "1");
+        await expect(reframe).toHaveCSS("opacity", "1");
+        await expect(controls).toHaveCSS("opacity", "1");
+        await page.locator("header").hover();
+        await expect(protocol).toHaveCSS("opacity", "1");
+        await expect(reframe).toHaveCSS("opacity", "1");
+        await expect(protocol).toHaveCSS("opacity", "0");
+        await expect(reframe).toHaveCSS("opacity", "0");
+        await expect(controls).toHaveCSS("opacity", "0");
+      }
       await expect(
         page.locator("#admin-preview .playback-status").getByText("Ready to watch"),
       ).toHaveCount(0);

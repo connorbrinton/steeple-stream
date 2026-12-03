@@ -445,6 +445,7 @@ function renderPreview(state) {
     window.SteeplePlayer.renderHybridLive(adminPreview, playback, {
       autoplay: true,
       startMuted: true,
+      liveOnly: true,
       onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
       controls: false,
       timeline: false,
@@ -458,6 +459,7 @@ function renderPreview(state) {
     window.SteeplePlayer.renderWebRtc(adminPreview, webrtcUrl, {
       autoplay: true,
       startMuted: true,
+      liveOnly: true,
       onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
       controls: false,
       timeoutMs: 4000,
@@ -478,6 +480,7 @@ function renderPreview(state) {
     window.SteeplePlayer.renderHls(adminPreview, hlsUrl, {
       autoplay: true,
       startMuted: true,
+      liveOnly: true,
       onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
       controls: false,
       streamKey,
@@ -759,14 +762,11 @@ const hidePreviewInfo = () => previewPanel.classList.remove("show-preview-info")
 const showPreviewInfo = () => {
   previewPanel.classList.add("show-preview-info");
   clearTimeout(previewInfoTimer);
-  previewInfoTimer = setTimeout(hidePreviewInfo, 2500);
+  previewInfoTimer = setTimeout(hidePreviewInfo, 3000);
 };
 previewPanel.addEventListener("pointerenter", showPreviewInfo);
 previewPanel.addEventListener("pointermove", showPreviewInfo);
 previewPanel.addEventListener("pointerdown", showPreviewInfo);
-previewPanel.addEventListener("pointerleave", (event) => {
-  if (event.pointerType !== "touch") hidePreviewInfo();
-});
 
 diagnosticsOpen.addEventListener("click", () => {
   diagnosticsDialog.showModal();

@@ -28,7 +28,7 @@ window.SteeplePlayer = {
     video.autoplay = Boolean(options.autoplay);
     video.playsInline = true;
     video.steepleObserverCleanup = options.onVideo?.(video);
-    renderVideoFrame(container, video, "WebRTC", options.startMuted);
+    renderVideoFrame(container, video, "WebRTC", options);
     monitorPlayback(container, video, options);
     const connect = async () => {
       options.onTransport?.({ transport: "connecting" });
@@ -86,7 +86,7 @@ window.SteeplePlayer = {
     video.autoplay = Boolean(options.autoplay);
     video.playsInline = true;
     video.steepleObserverCleanup = options.onVideo?.(video);
-    renderVideoFrame(container, video, "HLS", options.startMuted);
+    renderVideoFrame(container, video, "HLS", options);
     options.onTransport?.({ transport: "hls" });
 
     attachHls(container, video, hlsUrl, options);
@@ -258,6 +258,7 @@ function renderHybridPlayer(container, playback, options: any = {}) {
     const warmVideo = document.createElement("video");
     warmVideo.className = "webrtc-prewarm";
     warmVideo.muted = true;
+    warmVideo.toggleAttribute("disablepictureinpicture", Boolean(options.liveOnly));
     warmVideo.autoplay = true;
     warmVideo.playsInline = true;
     const stage: any = { video: warmVideo, host: {}, promoted: false, failureReason: null };
@@ -375,7 +376,7 @@ function renderHybridPlayer(container, playback, options: any = {}) {
   video.playsInline = true;
   wrapper.append(video);
   container.replaceChildren(wrapper);
-  attachVolumeControls(wrapper, video, options.startMuted);
+  attachVolumeControls(wrapper, video, options);
 
   // Read only the playlist, not a second video stream. Until it advertises
   // dated segments, do not promise viewers a rewind range we cannot locate.
@@ -729,13 +730,13 @@ function removeCurrentMedia(container, video) {
   container.querySelector(".playback-status")?.remove();
 }
 
-function renderVideoFrame(container, video, transportLabel, startMuted = false) {
+function renderVideoFrame(container, video, transportLabel, options = {}) {
   video.steepleIsLive = transportLabel !== "Replay";
   const wrapper = document.createElement("div");
   wrapper.className = "live-player";
   wrapper.append(video);
   container.replaceChildren(wrapper);
-  attachVolumeControls(wrapper, video, startMuted);
+  attachVolumeControls(wrapper, video, options);
 }
 
 const volumeStorageKey = "steeple-stream:audio";
@@ -762,7 +763,8 @@ function readAudioPreference() {
 
 const previewAudio = new WeakSet<HTMLVideoElement>();
 
-function attachVolumeControls(wrapper, video, startMuted = false) {
+function attachVolumeControls(wrapper, video, { startMuted = false, liveOnly = false } = {}) {
+  video.toggleAttribute("disablepictureinpicture", liveOnly);
   const preference = readAudioPreference();
   if (!startMuted || !previewAudio.has(video)) {
     video.volume = preference.volume;
@@ -779,8 +781,7 @@ function attachVolumeControls(wrapper, video, startMuted = false) {
     }
   };
   const dispose = window.SteepleComponent.mount(wrapper, video, {
-    volume: video.volume,
-    muted: video.muted,
+    liveOnly,
   });
   video.addEventListener("volumechange", save);
   video.steepleUiCleanup = () => {
@@ -897,6 +898,23 @@ function monitorPlayback(container, video, options) {
           : "Waiting for the video connection to recover.",
       );
   };
+  const resumeLive = () => {
+    if (
+      !hasPlayed ||
+      disposed ||
+      !video.paused ||
+      video.ended ||
+      video.readyState < 2 ||
+      !container.contains(video)
+    )
+      return;
+    const range = getLiveWindow(video);
+    const livePosition = container.steepleHls?.liveSyncPosition ?? (range ? range.end - 0.5 : null);
+    if (livePosition !== null && livePosition - video.currentTime > 1)
+      video.currentTime = livePosition;
+    loaded();
+  };
+  if (options.liveOnly) video.addEventListener("pause", resumeLive);
   video.addEventListener("playing", playing);
   video.addEventListener("loadeddata", loaded);
   video.addEventListener("waiting", waiting);
@@ -930,6 +948,7 @@ function monitorPlayback(container, video, options) {
   container.steepleMediaCleanup = () => {
     disposed = true;
     clearInterval(timer);
+    video.removeEventListener("pause", resumeLive);
     video.removeEventListener("playing", playing);
     video.removeEventListener("loadeddata", loaded);
     video.removeEventListener("waiting", waiting);

@@ -113,7 +113,10 @@ media-controller video {
 .touch-play {
   transition: opacity 160ms;
 }
-media-controller[data-hidden]:not([data-paused]):not(:focus-within)
+media-controller[data-hidden]:not([data-paused]):is(
+    [data-live-only]:not(:has(:focus-visible)),
+    :not([data-live-only]):not(:focus-within)
+  )
   :is(.player-bar, .player-top, .touch-play) {
   opacity: 0;
   pointer-events: none;
