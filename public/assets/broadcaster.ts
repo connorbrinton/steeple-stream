@@ -2,7 +2,7 @@ import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 const statusDot = document.querySelector("#status-dot")!;
 const statusLabel = document.querySelector("#status-label")!;
-const details = document.querySelector("#broadcast-details")!;
+const details = document.querySelector<HTMLElement>("#broadcast-details")!;
 const broadcastControlsGroup = document.querySelector("#broadcast-controls-group")!;
 const ptzControls = document.querySelector("#ptz-controls")!;
 const adminPreview = document.querySelector<HTMLElement>("#admin-preview")!;
@@ -204,10 +204,11 @@ function renderState(state) {
       ? `${broadcast.mode} live`
       : broadcast.status
     : "camera control";
-  const association = broadcast.association
-    ? ` Unit: ${broadcast.association.unitName}. Meeting: ${broadcast.association.title}.`
+  const association = broadcast.association;
+  details.hidden = !association;
+  details.textContent = association
+    ? `Unit: ${association.unitName}. Meeting: ${association.title}.`
     : "";
-  details.textContent = `Status: ${broadcast.status}. Mode: ${broadcast.mode}.${association} Started: ${format(broadcast.startedAt)}. Expires: ${format(broadcast.expiresAt)}.`;
   document.querySelector("#chapel")!.classList.toggle("active", broadcast.mode === "chapel");
   document.querySelector("#sacrament")!.classList.toggle("active", broadcast.mode === "sacrament");
   if (previewRequested && window.SteeplePlayer) renderPreview(state);
@@ -503,10 +504,6 @@ function previewStreamKey(ingest) {
     sourceName: ingest.sourceName || null,
     error: ingest.lastError?.message || null,
   });
-}
-
-function format(value) {
-  return value ? new Date(value).toLocaleString() : "not set";
 }
 
 /** Show last-known controls before making a network request. */
