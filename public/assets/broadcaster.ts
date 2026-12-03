@@ -803,40 +803,8 @@ document.querySelector("#diagnostics-copy")!.addEventListener("click", () => {
   );
 });
 
-const offlineStatus = document.querySelector<HTMLElement>("#offline-status")!;
-
-/**
- * The browser may display the broadcaster before the service worker has
- * finished installing. Check the actual precached resources, not just
- * registration, before telling an operator that offline startup is ready.
- */
-async function verifyOfflineCache(): Promise<boolean> {
-  if (!navigator.serviceWorker.controller) return false;
-  const required = ["/operator-shell", "/build/broadcaster.js", "/build/app.css"];
-  const keys = await caches.keys();
-  for (const cacheName of keys.filter((key) => key.startsWith("workbox-precache-"))) {
-    const cache = await caches.open(cacheName);
-    const paths = new Set((await cache.keys()).map((request) => new URL(request.url).pathname));
-    if (required.every((resource) => paths.has(resource))) return true;
-  }
-  return false;
-}
-
 async function registerOfflineShell() {
-  if (!("serviceWorker" in navigator) || !("caches" in window)) {
-    offlineStatus.textContent = "Offline cache unavailable";
-    return;
-  }
-  const checkOfflineReady = async () => {
-    try {
-      offlineStatus.textContent = (await verifyOfflineCache())
-        ? "Offline controls ready"
-        : "Preparing offline controls…";
-    } catch (error) {
-      console.warn("Offline cache status check failed", error);
-      offlineStatus.textContent = "Offline cache unavailable";
-    }
-  };
+  if (!("serviceWorker" in navigator)) return;
   const refreshUpdate = document.querySelector<HTMLButtonElement>("#refresh-update")!;
   refreshUpdate.addEventListener("click", () => location.reload());
   const checkUpdateReady = async () => {
@@ -846,11 +814,7 @@ async function registerOfflineShell() {
     if (controller !== navigator.serviceWorker.controller) return;
     refreshUpdate.hidden = !/^[0-9a-f]{40}$/i.test(revision) || revision === clientCommit;
   };
-  const checkInstalledWorker = () => {
-    void checkOfflineReady();
-    void checkUpdateReady();
-  };
-  navigator.serviceWorker.addEventListener("controllerchange", checkInstalledWorker);
+  navigator.serviceWorker.addEventListener("controllerchange", () => void checkUpdateReady());
   try {
     const registration = await navigator.serviceWorker.register("/sw.js", {
       scope: "/",
@@ -860,15 +824,12 @@ async function registerOfflineShell() {
       registration.waiting?.postMessage({ type: "SKIP_WAITING" });
     };
     const watchInstaller = () => {
-      registration.installing?.addEventListener("statechange", () => {
-        activateWaiting();
-        void checkOfflineReady();
-      });
+      registration.installing?.addEventListener("statechange", activateWaiting);
       activateWaiting();
     };
     registration.addEventListener("updatefound", watchInstaller);
     watchInstaller();
-    checkInstalledWorker();
+    void checkUpdateReady();
 
     // Update checks must never delay app startup or interrupt the operator.
     checkForUpdate = () => {
@@ -889,7 +850,6 @@ async function registerOfflineShell() {
     });
   } catch (error) {
     console.warn("Offline shell could not be installed", error);
-    offlineStatus.textContent = "Offline cache unavailable";
   }
 }
 

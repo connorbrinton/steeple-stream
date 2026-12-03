@@ -20,7 +20,7 @@ async function waitForCachedShell(page) {
   expect(cachedPaths).toEqual(
     expect.arrayContaining(["/operator-shell", "/build/broadcaster.js", "/build/app.css"]),
   );
-  await expect(page.locator("#offline-status")).toHaveText("Offline controls ready");
+  await expect(page.locator(".topbar")).not.toContainText("Offline controls ready");
 }
 
 test("a newly opened tab loads the broadcaster controls while completely offline", async ({
@@ -44,7 +44,6 @@ test("a newly opened tab loads the broadcaster controls while completely offline
   const newPage = await context.newPage();
   await newPage.goto(broadcaster);
   await expect(newPage.getByRole("button", { name: "Pulpit", exact: true })).toBeVisible();
-  await expect(newPage.locator("#offline-status")).toHaveText("Offline controls ready");
   await context.setOffline(false);
 });
 
