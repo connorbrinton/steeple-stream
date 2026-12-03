@@ -563,6 +563,10 @@ textarea {
   letter-spacing: 0;
 }
 
+#broadcaster-status[hidden] {
+  display: none;
+}
+
 .status {
   display: inline-flex;
   align-items: center;

@@ -60,6 +60,7 @@ for (const clickPlay of [true, false]) {
         )
         .toBeGreaterThan(0.3);
       await expect(page.locator("#preview-start")).toBeHidden();
+      await expect(page.locator("#broadcaster-status")).toBeHidden();
       expect(
         await page
           .locator("#admin-preview video")

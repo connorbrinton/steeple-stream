@@ -1,5 +1,6 @@
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
+const broadcasterStatus = document.querySelector<HTMLElement>("#broadcaster-status")!;
 const statusDot = document.querySelector("#status-dot")!;
 const statusLabel = document.querySelector("#status-label")!;
 const details = document.querySelector<HTMLElement>("#broadcast-details")!;
@@ -198,12 +199,10 @@ function renderState(state) {
   broadcastControlsGroup.hidden = !capabilities.broadcastControls;
   document.querySelector("#chapel")!.hidden = !capabilities.sceneControls;
   document.querySelector("#sacrament")!.hidden = !capabilities.sceneControls;
+  broadcasterStatus.hidden = !capabilities.broadcastControls;
   statusDot.className = `dot ${broadcast.status === "live" ? broadcast.mode : ""}`;
-  statusLabel.textContent = capabilities.broadcastControls
-    ? broadcast.status === "live"
-      ? `${broadcast.mode} live`
-      : broadcast.status
-    : "camera control";
+  statusLabel.textContent =
+    broadcast.status === "live" ? `${broadcast.mode} live` : broadcast.status;
   const association = broadcast.association;
   details.hidden = !association;
   details.textContent = association
@@ -616,6 +615,7 @@ async function connect() {
     });
   } catch (error) {
     statusLabel.textContent = "Disconnected · retrying";
+    broadcasterStatus.hidden = false;
     console.warn("Camera control not yet reachable", error);
   } finally {
     sessionPending = false;
