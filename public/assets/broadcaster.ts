@@ -8,8 +8,7 @@ const broadcastControlsGroup = document.querySelector("#broadcast-controls-group
 const ptzControls = document.querySelector("#ptz-controls")!;
 const adminPreview = document.querySelector<HTMLElement>("#admin-preview")!;
 const reframeShot = document.querySelector<HTMLButtonElement>("#frame-shot-open")!;
-const previewTransport = document.querySelector<HTMLElement>("#preview-transport")!;
-const previewTransportDetail = document.querySelector<HTMLElement>("#preview-transport-detail")!;
+const previewTransport = document.querySelector<HTMLElement>("#preview-connection-status")!;
 const unitDialog = document.querySelector<HTMLDialogElement>("#unit-dialog")!;
 const unitDialogOptions = document.querySelector("#unit-dialog-options")!;
 const rtmpsServer = document.querySelector<HTMLInputElement>("#rtmps-server")!;
@@ -387,45 +386,16 @@ for (const event of ["playing", "emptied", "ended", "error"]) {
   );
 }
 
-function showPreviewTransport(info) {
-  const transport = info?.transport || "unknown";
-  let label = "Preview transport unknown";
-  let detail = "";
-  if (transport === "connecting") {
-    label = "WebRTC · Connecting…";
-  } else if (transport === "reconnecting") {
-    label = "WebRTC · Reconnecting…";
-  } else if (transport.startsWith("webrtc-")) {
-    const type = info.candidateType;
-    label =
-      type === "relay"
-        ? "WebRTC · Relay"
-        : type === "host" || type === "srflx" || type === "prflx"
-          ? "WebRTC · Direct"
-          : "WebRTC · Connected";
-    detail = type && type !== "unknown" ? `ICE candidate: ${type}` : "";
-  } else if (transport === "hls") {
-    label = info.connectingWebRtc ? "HLS · Checking WebRTC" : "HLS · Higher latency";
-    detail = info.fallbackReason ? `WebRTC unavailable: ${info.fallbackReason}` : "";
-  } else if (transport === "error") {
-    label = "WebRTC · Connection failed";
-    detail = info.reason || "Retrying the video connection.";
-  } else if (transport === "unavailable") {
-    label = "Preview unavailable";
-    detail = info.reason || "";
-  }
+function showPreviewTransport({ transport }: { transport: string }) {
+  const label = transport === "hls" ? "HLS" : transport.startsWith("webrtc-") ? "WebRTC" : "";
   previewTransport.textContent = label;
-  previewTransportDetail.textContent = detail;
-  previewTransportDetail.hidden = !detail;
+  previewTransport.hidden = !label;
 }
 
 function renderPreview(state) {
   if (window.SteeplePlayer.renderPreviewStatus(adminPreview, state.source)) {
     setPreviewPlaying(false);
-    showPreviewTransport({
-      transport: "unavailable",
-      reason: "No camera video source configured.",
-    });
+    showPreviewTransport({ transport: "unavailable" });
     return;
   }
   const broadcast = state.broadcast;
@@ -433,14 +403,7 @@ function renderPreview(state) {
   const hlsUrl = playback?.hlsUrl;
   const webrtcUrl = playback?.webrtcUrl;
   const streamKey = previewStreamKey(latestHealth?.ingest);
-  if (latestPreviewSignature !== streamKey)
-    showPreviewTransport(
-      webrtcUrl
-        ? { transport: "connecting" }
-        : hlsUrl
-          ? { transport: "hls" }
-          : { transport: "unavailable", reason: "No preview URL available." },
-    );
+  if (latestPreviewSignature !== streamKey) showPreviewTransport({ transport: "connecting" });
   latestPreviewSignature = streamKey;
   if (hlsUrl && webrtcUrl) {
     window.SteeplePlayer.renderHybridLive(adminPreview, playback, {
@@ -490,7 +453,7 @@ function renderPreview(state) {
     return;
   }
   setPreviewPlaying(false);
-  showPreviewTransport({ transport: "unavailable", reason: "No playback URL configured." });
+  showPreviewTransport({ transport: "unavailable" });
   window.SteeplePlayer.renderSlate(
     adminPreview,
     "Preview Unavailable",
@@ -555,7 +518,9 @@ function requestPreview() {
       if (latestState) renderPreview(latestState);
     })
     .catch((error) => {
-      previewTransport.textContent = "Preview failed to load. Tap Play to retry.";
+      window.SteepleEarlyPlay?.blocked();
+      document.querySelector("#preview-play-message")!.textContent =
+        "Preview failed to load. Tap Play to retry.";
       console.error(error);
     });
 }

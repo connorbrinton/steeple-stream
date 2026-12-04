@@ -99,6 +99,7 @@ for (const clickPlay of [true, false]) {
         await video.evaluate((element) => element.pause());
         await expect.poll(() => video.evaluate((element) => element.paused)).toBe(false);
         await video.hover();
+        await expect(protocol).toHaveText(/^(HLS|WebRTC)$/);
         await expect(protocol).toHaveCSS("opacity", "1");
         await expect(reframe).toHaveCSS("opacity", "1");
         await expect(controls).toHaveCSS("opacity", "1");
