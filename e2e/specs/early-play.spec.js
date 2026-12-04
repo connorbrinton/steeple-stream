@@ -80,6 +80,13 @@ for (const clickPlay of [true, false]) {
           ),
         ).toHaveCount(0);
         await expect(video).toHaveAttribute("disablepictureinpicture", "");
+        await expect(preview.locator("media-mute-button")).toHaveCount(0);
+        await video.hover();
+        const unmute = preview.getByRole("button", { name: "Unmute", exact: true });
+        await unmute.click();
+        await expect.poll(() => video.evaluate((element) => element.muted)).toBe(false);
+        await preview.getByRole("button", { name: "Mute", exact: true }).click();
+        await expect.poll(() => video.evaluate((element) => element.muted)).toBe(true);
         await video.click();
         await expect.poll(() => video.evaluate((element) => element.paused)).toBe(false);
         await video.evaluate((element) => element.pause());
@@ -91,6 +98,35 @@ for (const clickPlay of [true, false]) {
         await page.locator("header").hover();
         await expect(protocol).toHaveCSS("opacity", "1");
         await expect(reframe).toHaveCSS("opacity", "1");
+        const muteFrames = await unmute.evaluate(async (button) => {
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(
+              () => reject(new Error("Mute bar did not begin fading")),
+              5000,
+            );
+            button.parentElement.addEventListener(
+              "transitionrun",
+              () => {
+                clearTimeout(timer);
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          const frames = [];
+          for (let i = 0; i < 20; i++) {
+            await new Promise(requestAnimationFrame);
+            const bounds = button.getBoundingClientRect();
+            frames.push({
+              width: bounds.width,
+              height: bounds.height,
+              icons: button.querySelectorAll("svg").length,
+            });
+          }
+          return frames;
+        });
+        expect(new Set(muteFrames.map((frame) => JSON.stringify(frame))).size).toBe(1);
+        expect(muteFrames[0].icons).toBe(0);
         await expect(protocol).toHaveCSS("opacity", "0");
         await expect(reframe).toHaveCSS("opacity", "0");
         await expect(controls).toHaveCSS("opacity", "0");

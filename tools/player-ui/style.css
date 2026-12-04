@@ -132,8 +132,24 @@ media-controller[data-live-only] .player-bar {
   justify-content: space-between;
 }
 
+.preview-mute {
+  min-width: 4.75rem;
+  min-height: 44px;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.preview-mute:hover,
+.preview-mute:focus-visible {
+  background: var(--media-control-hover-background);
+}
+
 media-controller[data-touch] .desktop-play,
-media-controller[data-touch]:not([data-live-only]) .player-volume {
+media-controller[data-touch] .player-volume {
   display: none;
 }
 media-controller[data-touch] .touch-play {

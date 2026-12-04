@@ -37,8 +37,25 @@ window.SteepleComponent = {
     const bar = document.createElement("media-control-bar");
     bar.className = "player-bar";
     bar.innerHTML = liveOnly
-      ? '<div class="player-volume"><media-mute-button></media-mute-button></div><div class="player-actions"><media-captions-button></media-captions-button><media-fullscreen-button></media-fullscreen-button></div>'
+      ? '<button class="preview-mute" type="button"></button><div class="player-actions"><media-captions-button></media-captions-button><media-fullscreen-button></media-fullscreen-button></div>'
       : '<media-play-button class="desktop-play"></media-play-button><div class="player-volume"><media-mute-button></media-mute-button><media-volume-range></media-volume-range></div><span class="player-time"></span><media-time-range aria-label="Seek"></media-time-range><button class="player-live" type="button">Live</button><div class="player-actions"><media-captions-button></media-captions-button><media-pip-button></media-pip-button><media-fullscreen-button></media-fullscreen-button></div>';
+    const previewMute = bar.querySelector<HTMLButtonElement>(".preview-mute");
+    if (previewMute) {
+      const updateMute = () => {
+        previewMute.textContent = video.muted || video.volume === 0 ? "Unmute" : "Mute";
+      };
+      listen(previewMute, "click", () => {
+        if (video.volume === 0) {
+          video.volume = 1;
+          video.muted = false;
+        } else {
+          video.muted = !video.muted;
+        }
+        updateMute();
+      });
+      listen(video, "volumechange", updateMute);
+      updateMute();
+    }
     const center = document.createElement("media-play-button");
     center.className = "touch-play";
     center.slot = "centered-chrome";
