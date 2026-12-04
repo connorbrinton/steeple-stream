@@ -162,11 +162,11 @@ for (const phone of [false, true]) {
       await dialog.getByRole("button", { name: "Cancel" }).click();
       expect(moves).toHaveLength(1);
 
-      const playerChrome = await page
-        .locator("#admin-preview")
-        .evaluateHandle((preview) =>
-          preview.appendChild(document.createElement("media-controller")),
-        );
+      const playerChrome = await page.locator("#admin-preview").evaluateHandle((preview) => {
+        const chrome = document.createElement("div");
+        chrome.className = "broadcaster-chrome";
+        return preview.appendChild(chrome);
+      });
       await expect(open).toHaveCSS("opacity", "1");
       await playerChrome.evaluate((controller) => controller.setAttribute("data-hidden", ""));
       await expect(open).toHaveCSS("opacity", "0");

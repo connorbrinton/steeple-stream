@@ -113,10 +113,7 @@ media-controller video {
 .touch-play {
   transition: opacity 160ms;
 }
-media-controller[data-hidden]:not([data-paused]):is(
-    [data-live-only]:not(:has(:focus-visible)),
-    :not([data-live-only]):not(:focus-within)
-  )
+media-controller[data-hidden]:not([data-paused]):not(:focus-within)
   :is(.player-bar, .player-top, .touch-play) {
   opacity: 0;
   pointer-events: none;
@@ -128,26 +125,6 @@ media-controller[data-touch] {
   --media-control-height: 24px;
   --media-control-padding: 10px;
 }
-media-controller[data-live-only] .player-bar {
-  justify-content: space-between;
-}
-
-.preview-mute {
-  min-width: 4.75rem;
-  min-height: 44px;
-  padding: 0 0.6rem;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.preview-mute:hover,
-.preview-mute:focus-visible {
-  background: var(--media-control-hover-background);
-}
-
 media-controller[data-touch] .desktop-play,
 media-controller[data-touch] .player-volume {
   display: none;
@@ -200,4 +177,47 @@ media-controller[data-touch] .player-live {
   .player-volume media-volume-range {
     transition: none;
   }
+}
+
+.broadcaster-player > video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.broadcaster-chrome {
+  position: absolute;
+  z-index: 3;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  color: white;
+  font:
+    500 13px/1.2 system-ui,
+    sans-serif;
+}
+
+.broadcaster-chrome[data-hidden] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.broadcaster-chrome button {
+  min-width: 4.75rem;
+  min-height: 44px;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.broadcaster-chrome button:hover,
+.broadcaster-chrome button:focus-visible,
+.broadcaster-chrome button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 16%);
 }

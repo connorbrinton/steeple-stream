@@ -4,6 +4,14 @@ for (const clickPlay of [true, false]) {
   test(
     clickPlay ? "Play works before media negotiation" : "The broadcaster preview autoplays muted",
     async ({ page }) => {
+      await page.addInitScript(() => {
+        window.blockedPlayerStyles = [];
+        document.addEventListener("securitypolicyviolation", (event) => {
+          if (event.effectiveDirective === "style-src-elem") {
+            window.blockedPlayerStyles.push(event.blockedURI);
+          }
+        });
+      });
       let release;
       const gate = new Promise((resolve) => {
         release = resolve;
@@ -69,18 +77,17 @@ for (const clickPlay of [true, false]) {
       ).toBe(true);
       expect(await page.evaluate(() => window.SteepleEarlyPlay.requested)).toBe(clickPlay);
       if (!clickPlay) {
+        expect(await page.evaluate(() => window.blockedPlayerStyles)).toEqual([]);
         const preview = page.locator("#admin-preview");
-        const video = preview.locator("media-controller video");
+        const video = preview.locator(".broadcaster-player > video:not(.webrtc-prewarm)");
         const protocol = page.locator("#preview-connection-status");
         const reframe = page.getByRole("button", { name: "Reframe Shot" });
-        const controls = preview.locator(".player-bar");
-        await expect(
-          preview.locator(
-            "media-play-button, media-pip-button, media-time-range, media-volume-range",
-          ),
-        ).toHaveCount(0);
+        const controls = preview.locator(".broadcaster-chrome");
+        await expect(preview.locator("media-controller, svg")).toHaveCount(0);
         await expect(video).toHaveAttribute("disablepictureinpicture", "");
-        await expect(preview.locator("media-mute-button")).toHaveCount(0);
+        await expect(
+          preview.getByRole("button", { name: "Full screen", exact: true }),
+        ).toBeVisible();
         await video.hover();
         const unmute = preview.getByRole("button", { name: "Unmute", exact: true });
         await unmute.click();

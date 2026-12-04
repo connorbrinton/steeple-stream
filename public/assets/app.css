@@ -1461,8 +1461,8 @@ video {
   opacity: 1;
 }
 
-.preview-panel:has(media-controller:is(:not([data-hidden]), [data-paused], :has(:focus-visible))),
-.preview-panel.show-preview-info:not(:has(media-controller)) {
+.preview-panel:has(.broadcaster-chrome:not([data-hidden])),
+.preview-panel.show-preview-info:not(:has(.broadcaster-chrome)) {
   --preview-overlay-opacity: 1;
   --preview-overlay-pointer-events: auto;
 }
