@@ -1,5 +1,6 @@
 import { FramingProjection, type FramingCalibration } from "../../src/framingPath.js";
 import type { PtzPosition } from "../../src/domain.js";
+import { createFramePanorama } from "./frame-panorama.js";
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -69,11 +70,21 @@ function drawSphereGrid(
   context.stroke();
 }
 
+async function request(options?: RequestInit) {
+  const response = await fetch("/api/ptz/frame", { cache: "no-store", ...options });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not frame the camera shot.");
+  return data;
+}
+
 export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   const open = document.querySelector<HTMLButtonElement>("#frame-shot-open")!;
   const dialog = document.querySelector<HTMLDialogElement>("#frame-shot-dialog")!;
   const stage = dialog.querySelector<HTMLElement>(".frame-shot-stage")!;
   const image = stage.querySelector<HTMLCanvasElement>(".frame-shot-image")!;
+  const panoramaCanvas = stage.querySelector<HTMLCanvasElement>(".frame-shot-panorama")!;
+  let panorama: ReturnType<typeof createFramePanorama>;
+  let panoramaReady = false;
   const grid = stage.querySelector<HTMLCanvasElement>(".frame-shot-grid")!;
   const moveStatus = document.querySelector<HTMLElement>("#frame-shot-move-status")!;
   const status = dialog.querySelector<HTMLElement>("[role=status]")!;
@@ -86,13 +97,6 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
   let reading: AbortController | undefined;
   let limitToastTimer: ReturnType<typeof setTimeout>;
   const pointers = new Map<number, Point>();
-
-  async function request(options?: RequestInit) {
-    const response = await fetch("/api/ptz/frame", { cache: "no-store", ...options });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Could not frame the camera shot.");
-    return data;
-  }
 
   function render() {
     if (!shot || !stage.clientWidth) return;
@@ -125,6 +129,7 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       ${scale * x[1]}, ${scale * y[1]}, 0, ${z[1] / sourceFocal},
       0, 0, 1, 0,
       ${targetFocal * x[2]}, ${targetFocal * y[2]}, 0, ${z[2]})`;
+    if (panoramaReady) panorama?.draw(view, targetFocal);
     drawSphereGrid(grid, view, yaw, pitch, targetFocal, Math.PI / 36);
     confirm.disabled =
       submitting || (["pan", "tilt", "zoom"] as const).every((axis) => pose[axis] === target[axis]);
@@ -221,6 +226,19 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       image.hidden = grid.hidden = false;
       status.textContent = "";
       render();
+      const background = new Image();
+      background.addEventListener(
+        "load",
+        () => {
+          if (!dialog.open || controller.signal.aborted) return;
+          panorama ??= createFramePanorama(panoramaCanvas);
+          panoramaReady = panorama?.load(background) ?? false;
+          panoramaCanvas.hidden = !panoramaReady;
+          render();
+        },
+        { once: true },
+      );
+      background.src = "/api/ptz/frame/panorama";
     } catch (error) {
       if (controller.signal.aborted) return;
       status.textContent =
@@ -288,7 +306,8 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
     reading = undefined;
     shot = undefined;
     pointers.clear();
-    image.hidden = grid.hidden = true;
+    panoramaReady = false;
+    image.hidden = grid.hidden = panoramaCanvas.hidden = true;
     confirm.disabled = true;
     open.focus();
   });

@@ -1,5 +1,10 @@
 # Steeple Stream
 
+Reframe Shot can use a dimmed grayscale equirectangular PNG as a background. Install
+`frame-panorama.png` in the application data directory on the box. Align longitude
+and latitude with the camera calibration and leave uncaptured areas transparent.
+The panorama is served only to signed-in operators using the calibrated camera preview.
+
 Steeple Stream is a self-hosted ward/stake broadcast control plane. It keeps
 the church-specific workflow in this app and delegates media transport,
 recording, playback, and protocol handling to MediaMTX.

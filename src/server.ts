@@ -882,7 +882,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
-  if ((method === "GET" || method === "POST") && url.pathname === "/api/ptz/frame") {
+  const framePanorama = method === "GET" && url.pathname === "/api/ptz/frame/panorama";
+  if (
+    framePanorama ||
+    ((method === "GET" || method === "POST") && url.pathname === "/api/ptz/frame")
+  ) {
     auth.authorize(req, "operator", { csrfRequired: method === "POST" });
     presetCaptureBatch.assertInactive();
     const body = method === "POST" ? await parseJson(req) : null;
@@ -901,6 +905,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       throw Object.assign(new Error("Shot framing requires a calibrated preview of this camera."), {
         status: 409,
       });
+    if (framePanorama) {
+      await sendStatic(res, config.dataDir, "frame-panorama.png", {
+        "cache-control": "private, no-store",
+      });
+      return;
+    }
     if (presetRecallsRunning || probeRunning)
       throw Object.assign(new Error("Wait for the camera to stop, then try again."), {
         status: 409,
