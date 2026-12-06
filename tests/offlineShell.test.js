@@ -24,6 +24,7 @@ function worker(publicViewer) {
     ["/app-shell", appShell],
     ["/operator-shell", operatorShell],
     ["/build/app.js", asset],
+    ["/vendor/hls.min.js", asset],
   ]);
   vm.runInNewContext(source, {
     URL,
@@ -55,6 +56,8 @@ function worker(publicViewer) {
 test("public landing and dated occurrence use the shared cached shell", async () => {
   const browser = worker(true);
   assert.equal(await (await browser.request("/")).text(), "app");
+  assert.equal(await (await browser.request("/broadcasts/chapel")).text(), "app");
+  assert.equal(await (await browser.request("/broadcasts/unknown")).text(), "network");
   assert.equal(await (await browser.request("/broadcasts/ward/2026-12-06")).text(), "app");
 });
 
@@ -67,6 +70,7 @@ test("broadcaster shortcut works offline and private root preserves its redirect
   }
   assert.equal(await (await browser.request("/broadcasts/chapel/broadcaster")).text(), "operator");
   assert.equal(await (await browser.request("/broadcasts/ward/2026-12-06")).text(), "network");
+  assert.equal(await (await browser.request("/broadcasts/chapel")).text(), "network");
 });
 
 test("API, auth, media and legacy admin navigation remain outside the cache", async () => {
@@ -80,6 +84,10 @@ test("API, auth, media and legacy admin navigation remain outside the cache", as
 test("shared shell assets are cached without serving a stale bundle to network admin", async () => {
   const browser = worker(true);
   const asset = "/build/app.js?v=old";
+  assert.equal(
+    await (await browser.request("/vendor/hls.min.js", { mode: "cors", referrer: origin + "/broadcasts/chapel" })).text(),
+    "bundle",
+  );
   assert.equal(
     await (await browser.request(asset, { mode: "cors", referrer: origin + "/" })).text(),
     "bundle",
