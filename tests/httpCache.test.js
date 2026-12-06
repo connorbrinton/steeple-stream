@@ -68,11 +68,10 @@ test("all page templates version their scripts and stylesheets", async (t) => {
       path: "/broadcaster.html",
       assets: ["/build/app.css", "/assets/early-play.js", "/build/broadcaster.js"],
     },
-    { name: "landing", path: "/index.html", assets: ["/build/app.css", "/build/app.js"] },
     {
-      name: "viewer",
-      path: "/viewer.html",
-      assets: ["/build/app.css", "/vendor/hls.min.js", "/build/viewer.js"],
+      name: "app",
+      path: "/index.html",
+      assets: ["/build/app.css", "/vendor/hls.min.js", "/build/app.js"],
     },
   ];
   for (const page of pages) {
