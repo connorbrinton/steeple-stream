@@ -1,4 +1,4 @@
-import { destroyPlayer } from "./player.ts";
+import "./player.ts";
 
 export function mountViewer(root: HTMLElement) {
   const lifetime = new AbortController();
@@ -255,7 +255,7 @@ export function mountViewer(root: HTMLElement) {
     lifetime.abort();
     clearInterval(refreshTimer);
     clearInterval(reportTimer);
-    destroyPlayer(frame as HTMLElement);
+    window.SteeplePlayer.destroy(frame);
     frame.replaceChildren();
     namePanel.style.display = "";
     playback = null;
