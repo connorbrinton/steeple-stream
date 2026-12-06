@@ -1,5 +1,5 @@
 /** Supply scroll distance only when the browser cannot drive the CSS timeline. */
-export function installPreviewScrollFallback(): void {
+export function installPreviewScrollFallback() {
   if (CSS.supports("animation-timeline", "scroll(root)")) return;
   const layout = document.querySelector<HTMLElement>(".broadcaster-layout");
   const reserve = layout?.querySelector<HTMLElement>(".preview-reserve");
@@ -25,5 +25,9 @@ export function installPreviewScrollFallback(): void {
   new ResizeObserver(measure).observe(reserve);
   window.addEventListener("resize", measure);
   window.addEventListener("scroll", schedule, { passive: true });
+  return () => {
+    window.removeEventListener("resize", measure);
+    window.removeEventListener("scroll", schedule);
+  };
   measure();
 }
