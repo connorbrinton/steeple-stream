@@ -1,4 +1,7 @@
 window.SteeplePlayer = {
+  destroy(container) {
+    destroy(container);
+  },
   renderPreviewStatus(container, source, audience = "broadcaster") {
     const configured =
       source?.type === "ndi"
@@ -122,10 +125,6 @@ window.SteeplePlayer = {
     renderMessage(container, title, message);
   },
 };
-
-export function destroyPlayer(container: HTMLElement) {
-  destroy(container);
-}
 
 function destroy(container) {
   if (container.steepleControlsCleanup) {
