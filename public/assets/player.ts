@@ -123,6 +123,10 @@ window.SteeplePlayer = {
   },
 };
 
+export function destroyPlayer(container: HTMLElement) {
+  destroy(container);
+}
+
 function destroy(container) {
   if (container.steepleControlsCleanup) {
     container.steepleControlsCleanup();
