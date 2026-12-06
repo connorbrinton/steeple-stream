@@ -80,9 +80,9 @@ export function OccurrencePage() {
               </time>
             </p>
             {active ? (
-              <a className="button primary" href={`/broadcasts/${occurrence.channelId}`}>
+              <Link className="button primary" to={`/broadcasts/${encodeURIComponent(occurrence.channelId)}`}>
                 {active === "live" ? "Watch live" : "Watch replay"}
-              </a>
+              </Link>
             ) : (
               <>
                 <p>
