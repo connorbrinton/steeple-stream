@@ -81,6 +81,8 @@ const manualPtz = new ManualPtz(
 );
 const retargetCamera =
   finiteCameraHost && process.env.STEEPLE_PTZ_RETARGET === "1" ? finiteCameraHost : null;
+const framePanoramaFile =
+  process.env.STEEPLE_FRAME_PANORAMA_FILE || path.join(config.dataDir, "frame-panorama.png");
 const framingCalibrationFile = process.env.STEEPLE_PTZ_FRAMING_CALIBRATION;
 const framingCalibration: FramingCalibration | undefined =
   retargetCamera && framingCalibrationFile
@@ -906,7 +908,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         status: 409,
       });
     if (framePanorama) {
-      await sendStatic(res, config.dataDir, "frame-panorama.png", {
+      await sendStatic(res, path.dirname(framePanoramaFile), path.basename(framePanoramaFile), {
         "cache-control": "private, no-store",
       });
       return;

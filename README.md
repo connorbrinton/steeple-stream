@@ -1,7 +1,8 @@
 # Steeple Stream
 
 Reframe Shot can use a dimmed grayscale equirectangular PNG as a background. Install
-`frame-panorama.png` in the application data directory on the box. Align longitude
+`frame-panorama.png` in the application data directory on the box, or set
+`STEEPLE_FRAME_PANORAMA_FILE` to an absolute path readable by the service. Align longitude
 and latitude with the camera calibration and leave uncaptured areas transparent.
 The panorama is served only to signed-in operators using the calibrated camera preview.
 
