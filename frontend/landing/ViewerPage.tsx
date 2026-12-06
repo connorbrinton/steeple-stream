@@ -14,7 +14,9 @@ export function ViewerPage() {
   return (
     <main className="shell" ref={host}>
       <header className="topbar">
-        <Link className="brand" to="/">Steeple Stream</Link>
+        <Link className="brand" to="/">
+          Steeple Stream
+        </Link>
         <div className="status">
           <span id="status-dot" className="dot" />
           <span id="status-label">Checking stream</span>
@@ -32,7 +34,13 @@ export function ViewerPage() {
         <div className="panel" id="name-panel">
           <h2>Viewing Broadcast</h2>
           <form className="name-form" id="name-form">
-            <input id="viewer-name" name="name" autoComplete="name" placeholder="Your name" required />
+            <input
+              id="viewer-name"
+              name="name"
+              autoComplete="name"
+              placeholder="Your name"
+              required
+            />
             <button className="button primary" type="submit">Continue</button>
           </form>
           <p className="meta">
