@@ -141,12 +141,12 @@ function CurrentBroadcast({ state }: { state: PublicState }) {
             {broadcastSummary(broadcast, state.viewerCount)}
           </p>
         </div>
-        <a
+        <Link
           className="button primary"
-          href={`/broadcasts/${encodeURIComponent(broadcast.channelId)}`}
+          to={`/broadcasts/${encodeURIComponent(broadcast.channelId)}`}
         >
           {live ? "Watch live" : "Watch replay"}
-        </a>
+        </Link>
       </article>
     </BroadcastSection>
   );
