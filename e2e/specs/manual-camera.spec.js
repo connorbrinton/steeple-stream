@@ -51,7 +51,7 @@ test.describe("touch joysticks", () => {
   });
 });
 
-test("manual buttons send movement while held and stop on release", async ({ page }) => {
+test("manual joystick sends movement while held and stops on release", async ({ page }) => {
   const commands = [];
   await page.route("**/api/ptz/move", async (route) => {
     commands.push(route.request().postDataJSON());
@@ -59,10 +59,13 @@ test("manual buttons send movement while held and stop on release", async ({ pag
   });
   await page.goto("/broadcasts/stakecenter/broadcaster");
   await expect(page.locator("html")).toHaveAttribute("data-control-session-ready", "true");
-  const button = page.getByRole("button", { name: "Pan right", exact: true });
-  await expect(button).toBeVisible();
-  await button.hover();
+  const pad = page.getByRole("group", { name: "Pan and tilt joystick", exact: true });
+  await expect(pad).toBeVisible();
+  await pad.scrollIntoViewIfNeeded();
+  const box = await pad.boundingBox();
+  await page.mouse.move(box.x + 25, box.y + 40);
   await page.mouse.down();
+  await page.mouse.move(box.x + 65, box.y + 40);
   await expect.poll(() => commands.some((command) => command.pan > 0)).toBe(true);
   await page.mouse.up();
   await expect.poll(() => commands.at(-1)?.pan).toBe(0);
@@ -88,14 +91,12 @@ test("gamepad waits for neutral inputs and disables on focus loss", async ({ pag
   });
   await page.goto("/broadcasts/stakecenter/broadcaster");
   await expect(page.locator("html")).toHaveAttribute("data-control-session-ready", "true");
-  const enabled = page.getByRole("checkbox", { name: "Enable gamepad control" });
-  await enabled.check();
-  await expect(page.getByText("Release sticks and triggers to enable control.")).toBeVisible();
+  await expect(page.getByText("Release sticks and triggers to enable camera control.")).toBeVisible();
   expect(commands).toHaveLength(0);
   await page.evaluate(() => {
     window.testPad.axes[0] = 0;
   });
-  await expect(page.getByText(/^Gamepad ready/)).toBeVisible();
+  await expect(page.getByText(/^Gamepad connected/)).toBeVisible();
   await page.evaluate(() => {
     window.testPad.axes[0] = 0.8;
   });
@@ -110,7 +111,7 @@ test("gamepad waits for neutral inputs and disables on focus loss", async ({ pag
   const zoomPad = page.getByRole("group", { name: "Zoom joystick", exact: true });
   await expect.poll(async () => Number(await zoomPad.getAttribute("data-zoom"))).toBeGreaterThan(0);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await expect(enabled).not.toBeChecked();
+  await expect(page.getByText("Release sticks and triggers to enable camera control.")).toBeVisible();
   await expect.poll(() => commands.at(-1)?.pan).toBe(0);
   await expect(panPad).toHaveAttribute("data-pan", "0");
   await expect(zoomPad).toHaveAttribute("data-zoom", "0");
