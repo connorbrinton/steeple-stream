@@ -32,7 +32,7 @@ function shellFiles(): Set<string> {
     const root = Object.keys(manifest).find(
       (key) => manifest[key]?.isEntry && manifest[key]?.name === name,
     );
-    if (!root) throw new Error(`${name} entry missing from Vite\u0027s build manifest`);
+    if (!root) throw new Error(`${name} entry missing from Vite's build manifest`);
     return root;
   });
 
