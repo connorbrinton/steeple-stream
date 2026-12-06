@@ -40,7 +40,9 @@ export function joystickVelocity(dx: number, dy: number, radius: number) {
 
 export function installManualCamera(csrf: () => string) {
   const host = document.querySelector<HTMLElement>("#manual-camera");
-  if (!host) return;
+  if (!host) return () => {};
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
   host.innerHTML = `<div class="camera-joysticks">
       <div><div class="control-label">Pan / tilt</div>
         <div class="camera-joystick camera-joystick-pan" role="group" aria-label="Pan and tilt joystick">
@@ -124,17 +126,17 @@ export function installManualCamera(csrf: () => string) {
     sequence = 0;
     status.textContent = "";
   };
-  window.addEventListener("blur", reset);
-  window.addEventListener("pagehide", reset);
+  window.addEventListener("blur", reset, options);
+  window.addEventListener("pagehide", reset, options);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) reset();
-  });
+  }, options);
   window.addEventListener("gamepaddisconnected", (event) => {
     if (event.gamepad.index === activePad) reset();
-  });
-  window.addEventListener("camera-source-changed", reset);
-  window.addEventListener("camera-framing-open", reset);
-  document.querySelector("#ptz-controls")?.addEventListener("click", reset, true);
+  }, options);
+  window.addEventListener("camera-source-changed", reset, options);
+  window.addEventListener("camera-framing-open", reset, options);
+  document.querySelector("#ptz-controls")?.addEventListener("click", reset, { ...options, capture: true });
   for (const pad of [panPad, zoomPad]) {
     pad.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || drags.has(pad)) return;
@@ -149,7 +151,7 @@ export function installManualCamera(csrf: () => string) {
       pad.setPointerCapture(event.pointerId);
       renderJoysticks();
       event.preventDefault();
-    });
+    }, options);
     pad.addEventListener("pointermove", (event) => {
       const drag = drags.get(pad);
       if (!drag || drag.id !== event.pointerId) return;
@@ -159,7 +161,7 @@ export function installManualCamera(csrf: () => string) {
       if (pad === panPad) Object.assign(pointer, joystickVelocity(dx, dy, drag.radius));
       else pointer.zoom = deadZone(-dy / drag.radius) * maximumSpeed;
       event.preventDefault();
-    });
+    }, options);
     const release = (event: PointerEvent) => {
       if (drags.get(pad)?.id !== event.pointerId) return;
       drags.delete(pad);
@@ -176,14 +178,14 @@ export function installManualCamera(csrf: () => string) {
       if (wasMoving) void send({ ...current }, true).catch(() => {});
       wasMoving = Object.values(current).some(Boolean);
     };
-    pad.addEventListener("pointerup", release);
-    pad.addEventListener("pointercancel", release);
-    pad.addEventListener("lostpointercapture", release);
+    pad.addEventListener("pointerup", release, options);
+    pad.addEventListener("pointercancel", release, options);
+    pad.addEventListener("lostpointercapture", release, options);
   }
   const showStatus = (message: string) => {
     if (status.textContent !== message) status.textContent = message;
   };
-  setInterval(() => {
+  const timer = setInterval(() => {
     if (
       document.hidden ||
       !document.hasFocus() ||
@@ -235,4 +237,9 @@ export function installManualCamera(csrf: () => string) {
         inFlight = false;
       });
   }, 50);
+  return () => {
+    clearInterval(timer);
+    listeners.abort();
+    reset();
+  };
 }

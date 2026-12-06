@@ -1,5 +1,5 @@
 /** Supply scroll distance only when the browser cannot drive the CSS timeline. */
-export function installPreviewScrollFallback(): void {
+export function installPreviewScrollFallback() {
   if (CSS.supports("animation-timeline", "scroll(root)")) return;
   const layout = document.querySelector<HTMLElement>(".broadcaster-layout");
   const reserve = layout?.querySelector<HTMLElement>(".preview-reserve");
@@ -7,6 +7,7 @@ export function installPreviewScrollFallback(): void {
   layout.classList.add("preview-scroll-fallback");
   let start = 0;
   let pending = false;
+  let frame = 0;
   const update = () => {
     pending = false;
     layout.style.setProperty("--preview-scroll", `${Math.max(0, window.scrollY - start)}px`);
@@ -14,7 +15,7 @@ export function installPreviewScrollFallback(): void {
   const schedule = () => {
     if (pending) return;
     pending = true;
-    requestAnimationFrame(update);
+    frame = requestAnimationFrame(update);
   };
   const measure = () => {
     start = reserve.getBoundingClientRect().top + window.scrollY;
@@ -22,8 +23,15 @@ export function installPreviewScrollFallback(): void {
   };
   // The reserve keeps its original height, so observing it cannot feed back
   // into the animation. No element measurements are made during scrolling.
-  new ResizeObserver(measure).observe(reserve);
+  const observer = new ResizeObserver(measure);
+  observer.observe(reserve);
   window.addEventListener("resize", measure);
   window.addEventListener("scroll", schedule, { passive: true });
   measure();
+  return () => {
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    window.removeEventListener("resize", measure);
+    window.removeEventListener("scroll", schedule);
+  };
 }

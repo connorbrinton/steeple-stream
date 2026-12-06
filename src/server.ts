@@ -474,6 +474,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   // The shell has no user data. API calls still require authentication.
+  if (method === "GET" && url.pathname === "/app-shell") {
+    await sendStatic(res, publicDir, "/index.html", {
+      "x-steeple-channel": encodeURIComponent(config.channelId),
+      "x-steeple-public-viewer": String(config.capabilities.publicViewer),
+    });
+    return;
+  }
+
   if (method === "GET" && url.pathname === "/operator-shell") {
     await sendStatic(res, publicDir, "/broadcaster.html");
     return;
@@ -1131,7 +1139,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.end();
       return;
     }
-    await sendStatic(res, publicDir, "/manage.html");
+    await sendStatic(res, publicDir, "/index.html");
     return;
   }
 

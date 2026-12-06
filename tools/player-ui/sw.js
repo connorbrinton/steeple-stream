@@ -1,8 +1,8 @@
 import { matchPrecache, precache } from "workbox-precaching";
 
 // Workbox handles revisions, atomic installation, and obsolete entry cleanup.
-// Do not add its global precache route: admin/viewer pages share /build assets
-// and must not receive cached broadcaster resources.
+// Do not add a global precache route: legacy admin/viewer pages still receive
+// network HTML and must not mix it with a different cached build.
 // oxlint-disable-next-line no-underscore-dangle -- Workbox injection point is required.
 precache(self.__WB_MANIFEST);
 
@@ -25,22 +25,49 @@ self.addEventListener("message", (event) => {
   }
 });
 
+function isPublicAppPath(pathname) {
+  return pathname === "/" || /^\/broadcasts\/[^/]+\/\d{4}-\d{2}-\d{2}$/.test(pathname);
+}
+
+function isBroadcasterPath(pathname) {
+  return /^\/broadcasts\/[^/]+\/broadcaster$/.test(pathname);
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate" && /^\/broadcasts\/[^/]+\/broadcaster$/.test(url.pathname)) {
+  if (request.mode === "navigate" && isBroadcasterPath(url.pathname)) {
     event.respondWith(matchPrecache("/operator-shell").then((cached) => cached || fetch(request)));
+    return;
+  }
+
+  if (
+    request.mode === "navigate" &&
+    (isPublicAppPath(url.pathname) || url.pathname === "/broadcaster")
+  ) {
+    event.respondWith(
+      (async () => {
+        const shell = await matchPrecache("/app-shell");
+        if (!shell) return fetch(request);
+        const channel = shell.headers.get("x-steeple-channel");
+        const publicViewer = shell.headers.get("x-steeple-public-viewer");
+        if (!channel || publicViewer === null) return fetch(request);
+        if (url.pathname === "/broadcaster" || (url.pathname === "/" && publicViewer === "false"))
+          return Response.redirect(new URL("/broadcasts/" + channel + "/broadcaster", url).href);
+        return publicViewer === "true" ? shell : fetch(request);
+      })(),
+    );
     return;
   }
 
   if (url.pathname.startsWith("/build/") || url.pathname === "/assets/early-play.js") {
     event.respondWith(
       (async () => {
-        // The worker controls the root origin, but only the broadcaster may use
-        // its cached assets. All API and media traffic remains network-only.
+        // Only routes served from a cached shell may use its cached assets.
+        // All API and media traffic remains network-only.
         const client = event.clientId ? await self.clients.get(event.clientId) : null;
         // Chromium can omit clientId while loading a newly navigated offline page.
         // Prefer the referrer when present; if neither is available, serve the
@@ -48,8 +75,10 @@ self.addEventListener("fetch", (event) => {
         const pageUrl =
           client?.url ||
           (request.referrer.startsWith(self.location.origin) ? request.referrer : "");
-        if (pageUrl && !/^\/broadcasts\/[^/]+\/broadcaster$/.test(new URL(pageUrl).pathname))
-          return fetch(request);
+        if (pageUrl) {
+          const pathname = new URL(pageUrl).pathname;
+          if (!isBroadcasterPath(pathname) && !isPublicAppPath(pathname)) return fetch(request);
+        }
         return (await matchPrecache(url.pathname)) || fetch(request);
       })(),
     );

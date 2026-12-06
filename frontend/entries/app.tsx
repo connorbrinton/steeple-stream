@@ -2,12 +2,22 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import "../../public/assets/app.css";
+import { App } from "../landing/App.tsx";
+import { OccurrencePage } from "../landing/OccurrencePage.tsx";
 import { AdminApp, Overview, People, Schedules, Units } from "../manage/AdminApp.tsx";
 
+if ("serviceWorker" in navigator) {
+  void navigator.serviceWorker
+    .register("/sw.js", { scope: "/", updateViaCache: "none" })
+    .catch((error: unknown) => console.warn("Offline shell could not be installed", error));
+}
+
 const root = document.querySelector("#root");
-if (!root) throw new Error("Admin app root element was not found");
+if (!root) throw new Error("Application root element was not found");
 
 const router = createBrowserRouter([
+  { path: "/", element: <App /> },
+  { path: "/broadcasts/:publicId/:localDate", element: <OccurrencePage /> },
   {
     path: "/admin",
     element: <AdminApp />,

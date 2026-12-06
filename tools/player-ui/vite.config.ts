@@ -13,9 +13,10 @@ const revision = (file: string) =>
 
 /**
  * The web application has multiple entry points, but offline support is deliberately
- * limited to broadcaster controls. Media and viewer/admin modules are not precached.
+ * limited to the shared React shell and broadcaster controls. Legacy viewer/admin
+ * modules and media are not precached.
  */
-function broadcasterFiles(): Set<string> {
+function shellFiles(): Set<string> {
   type Entry = {
     name?: string;
     isEntry?: boolean;
@@ -27,10 +28,13 @@ function broadcasterFiles(): Set<string> {
   const manifest = JSON.parse(
     readFileSync(resolve(buildDir, ".vite/manifest.json"), "utf8"),
   ) as Record<string, Entry>;
-  const root = Object.keys(manifest).find(
-    (key) => manifest[key]?.isEntry && manifest[key]?.name === "broadcaster",
-  );
-  if (!root) throw new Error("Broadcaster entry missing from Vite's build manifest");
+  const roots = ["app", "broadcaster"].map((name) => {
+    const root = Object.keys(manifest).find(
+      (key) => manifest[key]?.isEntry && manifest[key]?.name === name,
+    );
+    if (!root) throw new Error(`${name} entry missing from Vite's build manifest`);
+    return root;
+  });
 
   const required = new Set<string>(["app.css"]);
   const visited = new Set<string>();
@@ -44,7 +48,7 @@ function broadcasterFiles(): Set<string> {
     for (const dependency of entry.imports || []) visit(dependency);
     // Dynamic imports (particularly video playback) are intentionally excluded.
   };
-  visit(root);
+  for (const root of roots) visit(root);
   return required;
 }
 
@@ -69,15 +73,20 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,svg,png,webp,woff2}"],
         additionalManifestEntries: [
           { url: "/operator-shell", revision: revision("broadcaster.html") },
+          { url: "/app-shell", revision: revision("index.html") },
           { url: "/assets/early-play.js", revision: revision("assets/early-play.js") },
         ],
         manifestTransforms: [
           async (entries) => {
-            const required = broadcasterFiles();
+            const required = shellFiles();
             return {
               manifest: entries.flatMap((entry) => {
                 const pathname = new URL(entry.url, "https://example.invalid").pathname;
-                if (pathname === "/operator-shell" || pathname === "/assets/early-play.js")
+                if (
+                  pathname === "/operator-shell" ||
+                  pathname === "/app-shell" ||
+                  pathname === "/assets/early-play.js"
+                )
                   return [entry];
                 const filename = pathname.replace(/^\/build\//, "").replace(/^\//, "");
                 // Workbox's Vite glob entries are relative to buildDir, but the Node
@@ -102,8 +111,7 @@ export default defineConfig({
       input: {
         admin: resolve(import.meta.dirname, "entries/admin.ts"),
         broadcaster: resolve(import.meta.dirname, "entries/broadcaster.ts"),
-        landing: resolve(import.meta.dirname, "../../frontend/entries/landing.tsx"),
-        manage: resolve(import.meta.dirname, "../../frontend/entries/manage.tsx"),
+        app: resolve(import.meta.dirname, "../../frontend/entries/app.tsx"),
         player: resolve(import.meta.dirname, "entries/player.ts"),
         viewer: resolve(import.meta.dirname, "entries/viewer.ts"),
       },

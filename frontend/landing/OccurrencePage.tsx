@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import { getJson } from "../shared/api.ts";
+import { Link, useParams } from "react-router-dom";
+import { ApiError, getJson } from "../shared/api.ts";
 import { formatDateTime } from "./App.tsx";
 import type { UpcomingOccurrence } from "./App.tsx";
 
@@ -8,10 +8,15 @@ export function OccurrencePage() {
   const { publicId = "", localDate = "" } = useParams();
   const [occurrence, setOccurrence] = useState<UpcomingOccurrence | null>(null);
   const [missing, setMissing] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [active, setActive] = useState<"live" | "replay" | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    setOccurrence(null);
+    setMissing(false);
+    setUnavailable(false);
+    setActive(null);
     getJson<UpcomingOccurrence>(
       `/api/public-occurrences/${encodeURIComponent(publicId)}/${encodeURIComponent(localDate)}`,
       controller.signal,
@@ -20,7 +25,8 @@ export function OccurrencePage() {
       .catch((error) => {
         if (controller.signal.aborted) return;
         console.error(error);
-        setMissing(true);
+        if (error instanceof ApiError && error.status === 404) setMissing(true);
+        else setUnavailable(true);
       });
     return () => controller.abort();
   }, [publicId, localDate]);
@@ -56,9 +62,9 @@ export function OccurrencePage() {
   return (
     <div className="public-shell">
       <header className="public-header">
-        <a className="public-brand" href="/">
+        <Link className="public-brand" to="/">
           Steeple Stream
-        </a>
+        </Link>
       </header>
       <main className="public-main occurrence-main">
         {occurrence ? (
@@ -83,19 +89,27 @@ export function OccurrencePage() {
                   This broadcast has not started yet. This page will become available for viewing
                   when the meeting begins.
                 </p>
-                <a className="button" href="/">
+                <Link className="button" to="/">
                   Back to broadcasts
-                </a>
+                </Link>
               </>
             )}
           </article>
+        ) : unavailable ? (
+          <div className="broadcast-empty">
+            <h1>Broadcast information unavailable</h1>
+            <p>Check your connection and try again.</p>
+            <Link className="button" to="/">
+              View broadcasts
+            </Link>
+          </div>
         ) : missing ? (
           <div className="broadcast-empty">
             <h1>Broadcast not found</h1>
             <p>This scheduled broadcast may have been cancelled or moved.</p>
-            <a className="button" href="/">
+            <Link className="button" to="/">
               View broadcasts
-            </a>
+            </Link>
           </div>
         ) : (
           <p className="meta">Loading broadcast.</p>

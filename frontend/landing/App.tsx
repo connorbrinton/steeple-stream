@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { getJson } from "../shared/api.ts";
 
 type BroadcastStatus = "offline" | "live" | "replay";
@@ -80,9 +81,9 @@ export function App() {
   return (
     <div className="public-shell">
       <header className="public-header">
-        <a className="public-brand" href="/">
+        <Link className="public-brand" to="/">
           Steeple Stream
-        </a>
+        </Link>
         <a className="button compact" href="/broadcaster">
           Broadcaster sign in
         </a>
@@ -166,9 +167,9 @@ function UpcomingBroadcasts({ occurrences }: { occurrences: UpcomingOccurrence[]
     <BroadcastSection title="Upcoming">
       <div className="broadcast-list">
         {occurrences.map((occurrence) => (
-          <a
+          <Link
             className="broadcast-card broadcast-card-link"
-            href={occurrence.href}
+            to={occurrence.href}
             key={occurrence.key}
           >
             <div>
@@ -179,7 +180,7 @@ function UpcomingBroadcasts({ occurrences }: { occurrences: UpcomingOccurrence[]
             <time dateTime={occurrence.scheduledStart}>
               {formatDateTime(occurrence.scheduledStart)}
             </time>
-          </a>
+          </Link>
         ))}
       </div>
     </BroadcastSection>
