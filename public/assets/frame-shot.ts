@@ -296,7 +296,8 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       adjust(center, { x: center.x + input[0], y: center.y + input[1] }, input[2]);
     }
   });
-  new ResizeObserver(render).observe(stage);
+  const observer = new ResizeObserver(render);
+  observer.observe(stage);
 
   cancel.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
@@ -311,9 +312,10 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
     confirm.disabled = true;
     open.focus();
   });
-  window.addEventListener("camera-source-changed", () => {
+  const sourceChanged = () => {
     if (dialog.open && !submitting) dialog.close();
-  });
+  };
+  window.addEventListener("camera-source-changed", sourceChanged);
   confirm.addEventListener("click", async () => {
     if (!shot || submitting) return;
     submitting = open.disabled = true;
@@ -341,4 +343,11 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       submitting = open.disabled = false;
     }
   });
+  return () => {
+    observer.disconnect();
+    reading?.abort();
+    clearTimeout(limitToastTimer);
+    window.removeEventListener("camera-source-changed", sourceChanged);
+    if (dialog.open) dialog.close();
+  };
 }
