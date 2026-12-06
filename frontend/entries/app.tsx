@@ -1,0 +1,31 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import "../../public/assets/app.css";
+import { App } from "../landing/App.tsx";
+import { OccurrencePage } from "../landing/OccurrencePage.tsx";
+import { AdminApp, Overview, People, Schedules, Units } from "../manage/AdminApp.tsx";
+
+const root = document.querySelector("#root");
+if (!root) throw new Error("Application root element was not found");
+
+const router = createBrowserRouter([
+  { path: "/", element: <App /> },
+  { path: "/broadcasts/:publicId/:localDate", element: <OccurrencePage /> },
+  {
+    path: "/admin",
+    element: <AdminApp />,
+    children: [
+      { index: true, element: <Overview /> },
+      { path: "units", element: <Units /> },
+      { path: "schedules", element: <Schedules /> },
+      { path: "people", element: <People /> },
+    ],
+  },
+]);
+
+createRoot(root).render(
+  <StrictMode>
+    <RouterProvider router={router} />
+  </StrictMode>,
+);
