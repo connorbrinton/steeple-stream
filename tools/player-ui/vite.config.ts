@@ -113,7 +113,6 @@ export default defineConfig({
         broadcaster: resolve(import.meta.dirname, "entries/broadcaster.ts"),
         app: resolve(import.meta.dirname, "../../frontend/entries/app.tsx"),
         player: resolve(import.meta.dirname, "entries/player.ts"),
-        viewer: resolve(import.meta.dirname, "entries/viewer.ts"),
       },
       output: {
         entryFileNames: "[name].js",
