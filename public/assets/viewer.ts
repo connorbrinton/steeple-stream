@@ -257,6 +257,7 @@ export function mountViewer(root: HTMLElement) {
     clearInterval(reportTimer);
     destroyPlayer(frame as HTMLElement);
     frame.replaceChildren();
+    namePanel.style.display = "";
     playback = null;
   };
 }
