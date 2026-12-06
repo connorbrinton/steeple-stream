@@ -4,6 +4,7 @@ import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import "../../public/assets/app.css";
 import { App } from "../landing/App.tsx";
 import { OccurrencePage } from "../landing/OccurrencePage.tsx";
+import { ViewerPage } from "../landing/ViewerPage.tsx";
 import { AdminApp, Overview, People, Schedules, Units } from "../manage/AdminApp.tsx";
 
 if ("serviceWorker" in navigator) {
@@ -17,6 +18,7 @@ if (!root) throw new Error("Application root element was not found");
 
 const router = createBrowserRouter([
   { path: "/", element: <App /> },
+  { path: "/broadcasts/:channelId", element: <ViewerPage /> },
   { path: "/broadcasts/:publicId/:localDate", element: <OccurrencePage /> },
   {
     path: "/admin",
