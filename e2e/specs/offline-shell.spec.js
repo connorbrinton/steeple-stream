@@ -173,3 +173,22 @@ test("returning to an open broadcaster checks for a session that expired", async
     await page.request.post("/fixture/session?mode=active");
   }
 });
+
+test("homepage and broadcaster shortcut load from the installed cache", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright WebKit offline navigation is unreliable");
+  await waitForCachedShell(page);
+  await context.setOffline(true);
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Watch a meeting" })).toBeVisible();
+    await page.getByRole("link", { name: "Broadcaster sign in" }).click();
+    await expect(page).toHaveURL(/\/broadcasts\/stakecenter\/broadcaster$/);
+    await expect(page.getByRole("group", { name: "Pan and tilt joystick" })).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+});
