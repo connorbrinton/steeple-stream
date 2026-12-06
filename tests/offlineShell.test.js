@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import test from "node:test";
+import vm from "node:vm";
+
+const origin = "https://broadcasts.example.test";
+const source = (await fs.readFile("tools/player-ui/sw.js", "utf8")).replace(
+  /^import .* from "workbox-precaching";\n/,
+  "",
+);
+
+function worker(publicViewer) {
+  const handlers = new Map();
+  const appShell = new Response("app", {
+    headers: {
+      "x-steeple-channel": "chapel",
+      "x-steeple-public-viewer": String(publicViewer),
+    },
+  });
+  const operatorShell = new Response("operator");
+  const asset = new Response("bundle");
+  const network = new Response("network");
+  const entries = new Map([
+    ["/app-shell", appShell],
+    ["/operator-shell", operatorShell],
+    ["/build/app.js", asset],
+  ]);
+  vm.runInNewContext(source, {
+    URL,
+    Response,
+    precache() {},
+    matchPrecache: async (path) => entries.get(path),
+    fetch: async () => network,
+    self: {
+      __WB_MANIFEST: [],
+      location: { origin },
+      clients: { get: async () => null },
+      addEventListener: (name, handler) => handlers.set(name, handler),
+    },
+  });
+  return {
+    async request(path, { mode = "navigate", referrer = "", method = "GET" } = {}) {
+      let response;
+      handlers.get("fetch")({
+        request: { url: origin + path, method, mode, referrer },
+        respondWith: (value) => {
+          response = value;
+        },
+      });
+      return response ? await response : undefined;
+    },
+  };
+}
+
+test("public landing and dated occurrence use the shared cached shell", async () => {
+  const browser = worker(true);
+  assert.equal(await (await browser.request("/")).text(), "app");
+  assert.equal(await (await browser.request("/broadcasts/ward/2026-12-06")).text(), "app");
+});
+
+test("broadcaster shortcut works offline and private root preserves its redirect", async () => {
+  const browser = worker(false);
+  for (const path of ["/", "/broadcaster"]) {
+    const response = await browser.request(path);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), origin + "/broadcasts/chapel/broadcaster");
+  }
+  assert.equal(await (await browser.request("/broadcasts/chapel/broadcaster")).text(), "operator");
+  assert.equal(await (await browser.request("/broadcasts/ward/2026-12-06")).text(), "network");
+});
+
+test("API, auth, media and legacy admin navigation remain outside the cache", async () => {
+  const browser = worker(true);
+  for (const path of ["/api/session", "/auth/login", "/hls/stream.m3u8", "/admin"]) {
+    assert.equal(await browser.request(path), undefined);
+  }
+  assert.equal(await browser.request("/api/ptz/recall", { method: "POST" }), undefined);
+});
+
+test("shared shell assets are cached without serving a stale bundle to network admin", async () => {
+  const browser = worker(true);
+  const asset = "/build/app.js?v=old";
+  assert.equal(
+    await (await browser.request(asset, { mode: "cors", referrer: origin + "/" })).text(),
+    "bundle",
+  );
+  assert.equal(
+    await (await browser.request(asset, { mode: "cors", referrer: origin + "/admin" })).text(),
+    "network",
+  );
+});
