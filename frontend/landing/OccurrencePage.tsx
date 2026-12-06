@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getJson } from "../shared/api.ts";
+import { ApiError, getJson } from "../shared/api.ts";
 import { formatDateTime } from "./App.tsx";
 import type { UpcomingOccurrence } from "./App.tsx";
 
@@ -8,12 +8,15 @@ export function OccurrencePage() {
   const { publicId = "", localDate = "" } = useParams();
   const [occurrence, setOccurrence] = useState<UpcomingOccurrence | null>(null);
   const [missing, setMissing] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [active, setActive] = useState<"live" | "replay" | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setOccurrence(null);
     setMissing(false);
+    setUnavailable(false);
+    setActive(null);
     getJson<UpcomingOccurrence>(
       `/api/public-occurrences/${encodeURIComponent(publicId)}/${encodeURIComponent(localDate)}`,
       controller.signal,
@@ -22,7 +25,8 @@ export function OccurrencePage() {
       .catch((error) => {
         if (controller.signal.aborted) return;
         console.error(error);
-        setMissing(true);
+        if (error instanceof ApiError && error.status === 404) setMissing(true);
+        else setUnavailable(true);
       });
     return () => controller.abort();
   }, [publicId, localDate]);
@@ -91,6 +95,14 @@ export function OccurrencePage() {
               </>
             )}
           </article>
+        ) : unavailable ? (
+          <div className="broadcast-empty">
+            <h1>Broadcast information unavailable</h1>
+            <p>Check your connection and try again.</p>
+            <Link className="button" to="/">
+              View broadcasts
+            </Link>
+          </div>
         ) : missing ? (
           <div className="broadcast-empty">
             <h1>Broadcast not found</h1>
