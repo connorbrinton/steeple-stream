@@ -56,7 +56,8 @@ export function mountViewer(root: HTMLElement) {
         namePanel.style.display = "none";
       } catch (error) {
         if (!signal.aborted) {
-          details.textContent = "Could not register your name. Check your connection and try again.";
+          details.textContent =
+            "Could not register your name. Check your connection and try again.";
           console.error(error);
         }
       }
@@ -184,7 +185,10 @@ export function mountViewer(root: HTMLElement) {
 
   function reportPlayback(beacon = false) {
     if (!playback) return;
-    playback.watchSeconds = Math.max(0, (Date.now() - new Date(playback.startedAt).getTime()) / 1000);
+    playback.watchSeconds = Math.max(
+      0,
+      (Date.now() - new Date(playback.startedAt).getTime()) / 1000,
+    );
     const body = JSON.stringify(playback);
     if (beacon)
       navigator.sendBeacon("/api/playback-sessions", new Blob([body], { type: "application/json" }));
