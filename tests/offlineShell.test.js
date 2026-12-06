@@ -85,7 +85,12 @@ test("shared shell assets are cached without serving a stale bundle to network a
   const browser = worker(true);
   const asset = "/build/app.js?v=old";
   assert.equal(
-    await (await browser.request("/vendor/hls.min.js", { mode: "cors", referrer: origin + "/broadcasts/chapel" })).text(),
+    await (
+      await browser.request("/vendor/hls.min.js", {
+        mode: "cors",
+        referrer: origin + "/broadcasts/chapel",
+      })
+    ).text(),
     "bundle",
   );
   assert.equal(
