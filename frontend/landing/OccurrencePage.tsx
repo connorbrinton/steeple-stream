@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { getJson } from "../shared/api.ts";
 import { formatDateTime } from "./App.tsx";
 import type { UpcomingOccurrence } from "./App.tsx";
@@ -12,6 +12,8 @@ export function OccurrencePage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setOccurrence(null);
+    setMissing(false);
     getJson<UpcomingOccurrence>(
       `/api/public-occurrences/${encodeURIComponent(publicId)}/${encodeURIComponent(localDate)}`,
       controller.signal,
@@ -56,9 +58,9 @@ export function OccurrencePage() {
   return (
     <div className="public-shell">
       <header className="public-header">
-        <a className="public-brand" href="/">
+        <Link className="public-brand" to="/">
           Steeple Stream
-        </a>
+        </Link>
       </header>
       <main className="public-main occurrence-main">
         {occurrence ? (
@@ -83,9 +85,9 @@ export function OccurrencePage() {
                   This broadcast has not started yet. This page will become available for viewing
                   when the meeting begins.
                 </p>
-                <a className="button" href="/">
+                <Link className="button" to="/">
                   Back to broadcasts
-                </a>
+                </Link>
               </>
             )}
           </article>
@@ -93,9 +95,9 @@ export function OccurrencePage() {
           <div className="broadcast-empty">
             <h1>Broadcast not found</h1>
             <p>This scheduled broadcast may have been cancelled or moved.</p>
-            <a className="button" href="/">
+            <Link className="button" to="/">
               View broadcasts
-            </a>
+            </Link>
           </div>
         ) : (
           <p className="meta">Loading broadcast.</p>
