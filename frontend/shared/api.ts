@@ -9,7 +9,8 @@ export class ApiError extends Error {
 }
 
 export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal });
+  const timeout = AbortSignal.timeout(6000);
+  const response = await fetch(path, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!response.ok) throw new ApiError(response.status);
   return response.json() as Promise<T>;
 }
