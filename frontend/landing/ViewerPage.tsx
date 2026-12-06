@@ -44,8 +44,8 @@ export function ViewerPage() {
             <button className="button primary" type="submit">Continue</button>
           </form>
           <p className="meta">
-            Your name helps the broadcast operator understand who is connected. It is stored only
-            for this broadcast system.
+            Your name helps the broadcast operator understand who is connected. It is stored only for
+            this broadcast system.
           </p>
         </div>
         <div className="panel">
