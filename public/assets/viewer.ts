@@ -35,26 +35,34 @@ export function mountViewer(root: HTMLElement) {
 
   let playback: PlaybackReport | null = null;
   if (storedName) {
-    namePanel.style.display = "none";
-    registerViewer(storedName).catch(console.error);
+    nameInput.value = storedName;
+    registerViewer(storedName)
+      .then(() => {
+        if (!signal.aborted) namePanel.style.display = "none";
+      })
+      .catch(console.error);
   }
 
-  nameForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const name = nameInput.value.trim();
-    if (!name) return;
-    try {
-      await registerViewer(name);
-      if (signal.aborted) return;
-      localStorage.setItem(nameKey, name);
-      namePanel.style.display = "none";
-    } catch (error) {
-      if (!signal.aborted) {
-        details.textContent = "Could not register your name. Check your connection and try again.";
-        console.error(error);
+  nameForm.addEventListener(
+    "submit",
+    async (event) => {
+      event.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) return;
+      try {
+        await registerViewer(name);
+        if (signal.aborted) return;
+        localStorage.setItem(nameKey, name);
+        namePanel.style.display = "none";
+      } catch (error) {
+        if (!signal.aborted) {
+          details.textContent = "Could not register your name. Check your connection and try again.";
+          console.error(error);
+        }
       }
-    }
-  }, { signal });
+    },
+    { signal },
+  );
 
   async function registerViewer(name) {
     const response = await fetch("/api/viewers", {
@@ -248,6 +256,7 @@ export function mountViewer(root: HTMLElement) {
     clearInterval(refreshTimer);
     clearInterval(reportTimer);
     destroyPlayer(frame as HTMLElement);
+    frame.replaceChildren();
     playback = null;
   };
 }
