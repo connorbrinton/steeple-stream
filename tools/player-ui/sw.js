@@ -55,7 +55,9 @@ self.addEventListener("fetch", (event) => {
         if (url.pathname === "/broadcaster" || (url.pathname === "/" && publicViewer === "false"))
           return Response.redirect(new URL("/broadcasts/" + channel + "/broadcaster", url).href);
         if (isBroadcasterPath(url.pathname))
-          return url.pathname === "/broadcasts/" + channel + "/broadcaster" ? shell : fetch(request);
+          return url.pathname === "/broadcasts/" + channel + "/broadcaster"
+            ? shell
+            : fetch(request);
         if (publicViewer !== "true") return fetch(request);
         if (/^\/broadcasts\/[^/]+$/.test(url.pathname) && url.pathname !== "/broadcasts/" + channel)
           return fetch(request);
