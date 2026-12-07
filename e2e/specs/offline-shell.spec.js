@@ -196,3 +196,23 @@ test("homepage and broadcaster shortcut load from the installed cache", async ({
     await context.setOffline(false);
   }
 });
+
+test("administrator routes load offline without exposing private data", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright WebKit offline navigation is unreliable");
+  await waitForCachedShell(page);
+  await context.setOffline(true);
+  try {
+    await page.goto("/admin/people");
+    await expect(page.getByRole("heading", { name: "Administration unavailable" })).toBeVisible();
+    await expect(page.getByText("admin@example.com")).toHaveCount(0);
+    await page.goto("/broadcasts/stakecenter/admin");
+    await expect(page.getByRole("heading", { name: "Camera Diagnostics" })).toBeVisible();
+    await expect(page.locator("#status-label")).toContainText("Administration unavailable");
+  } finally {
+    await context.setOffline(false);
+  }
+});

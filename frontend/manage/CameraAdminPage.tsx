@@ -1,12 +1,8 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Steeple Stream Operator</title>
-    <link rel="stylesheet" href="/build/app.css?v=__ASSET_VERSION__" />
-  </head>
-  <body>
+import { useLayoutEffect, useRef } from "react";
+import { Link, useParams } from "react-router-dom";
+import { mountCameraAdmin } from "../../public/assets/admin.ts";
+
+const markup = `
     <main class="shell">
       <header class="topbar">
         <div class="brand">Steeple Stream Operator</div>
@@ -180,7 +176,27 @@
         </form>
       </div>
     </div>
-    <script src="/vendor/hls.min.js?v=__ASSET_VERSION__"></script>
-    <script type="module" src="/build/admin.js?v=__ASSET_VERSION__"></script>
-  </body>
-</html>
+`;
+
+export function CameraAdminPage() {
+  const host = useRef<HTMLDivElement>(null);
+  const { channelId } = useParams();
+  useLayoutEffect(() => {
+    const root = host.current;
+    if (!root) return;
+    root.innerHTML = markup;
+    const dispose = mountCameraAdmin(root);
+    return () => {
+      dispose();
+      root.replaceChildren();
+    };
+  }, [channelId]);
+  return (
+    <>
+      <Link className="button compact" to="/admin">
+        Back to administration
+      </Link>
+      <div ref={host} />
+    </>
+  );
+}

@@ -39,3 +39,19 @@ test("broadcaster mounts and disposes across client-side navigation", async ({ p
   await expect(page.locator("html")).toHaveAttribute("data-control-session-ready", "true");
   expect(await page.evaluate(() => window.spaNavigationMarker)).toBe(true);
 });
+
+test("camera administration opens and returns without a document navigation", async ({ page }) => {
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "Administration" })).toBeVisible();
+  await page.evaluate(() => {
+    window.spaNavigationMarker = true;
+  });
+  await page.getByRole("link", { name: "Video & cameras", exact: true }).click();
+  await expect(page).toHaveURL(/\/broadcasts\/stakecenter\/admin$/);
+  await expect(page.getByRole("heading", { name: "Camera Diagnostics" })).toBeVisible();
+  await expect(page.locator("#capture-all-progress")).toHaveText("No batch capture has been run.");
+  expect(await page.evaluate(() => window.spaNavigationMarker)).toBe(true);
+  await page.getByRole("link", { name: "Back to administration" }).click();
+  await expect(page.getByRole("heading", { name: "Administration" })).toBeVisible();
+  expect(await page.evaluate(() => window.spaNavigationMarker)).toBe(true);
+});

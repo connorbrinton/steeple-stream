@@ -72,15 +72,15 @@ test("broadcaster shortcut works offline and private root preserves its redirect
   assert.equal(await (await browser.request("/broadcasts/chapel")).text(), "network");
 });
 
-test("API, auth, media and legacy admin navigation remain outside the cache", async () => {
+test("API, auth and media remain outside the cache", async () => {
   const browser = worker(true);
-  for (const path of ["/api/session", "/auth/login", "/hls/stream.m3u8", "/admin"]) {
+  for (const path of ["/api/session", "/auth/login", "/hls/stream.m3u8"]) {
     assert.equal(await browser.request(path), undefined);
   }
   assert.equal(await browser.request("/api/ptz/recall", { method: "POST" }), undefined);
 });
 
-test("shared shell assets are cached without serving a stale bundle to network admin", async () => {
+test("shared shell assets are cached for all application routes", async () => {
   const browser = worker(true);
   const asset = "/build/app.js?v=old";
   assert.equal(
@@ -98,6 +98,24 @@ test("shared shell assets are cached without serving a stale bundle to network a
   );
   assert.equal(
     await (await browser.request(asset, { mode: "cors", referrer: origin + "/admin" })).text(),
-    "network",
+    "bundle",
   );
+});
+
+test("administrator routes share the cached shell even on private appliances", async () => {
+  for (const publicViewer of [true, false]) {
+    const browser = worker(publicViewer);
+    for (const path of [
+      "/admin",
+      "/admin/units",
+      "/admin/schedules",
+      "/admin/people",
+      "/broadcasts/chapel/admin",
+    ]) {
+      assert.equal(await (await browser.request(path)).text(), "app");
+    }
+    assert.equal(await (await browser.request("/broadcasts/unknown/admin")).text(), "network");
+    assert.equal(await browser.request("/api/admin/catalog"), undefined);
+    assert.equal(await browser.request("/api/admin/access"), undefined);
+  }
 });

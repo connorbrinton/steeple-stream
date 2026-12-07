@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { NavLink, Outlet } from "react-router-dom";
-import { getJson, sendJson } from "../shared/api.ts";
+import { Link, NavLink, Outlet } from "react-router-dom";
+import { ApiError, getJson, sendJson } from "../shared/api.ts";
 
 type UnitType = "ward" | "branch" | "stake" | "other";
 type BroadcastKind = "sacrament-meeting" | "stake-conference" | "other";
@@ -60,12 +60,26 @@ export function AdminApp() {
   const [error, setError] = useState("");
   const reload = async () => setCatalog(await getJson<Catalog>("/api/admin/catalog"));
   useEffect(() => {
-    Promise.all([getJson<Session>("/api/session"), getJson<Catalog>("/api/admin/catalog")])
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([
+      getJson<Session>("/api/session", signal),
+      getJson<Catalog>("/api/admin/catalog", signal),
+    ])
       .then(([nextSession, nextCatalog]) => {
+        if (signal.aborted) return;
         setSession(nextSession);
         setCatalog(nextCatalog);
       })
-      .catch((reason: unknown) => setError(message(reason)));
+      .catch((reason: unknown) => {
+        if (signal.aborted) return;
+        if (reason instanceof ApiError && reason.status === 401) {
+          location.href = `/auth/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`;
+          return;
+        }
+        setError(message(reason));
+      });
+    return () => controller.abort();
   }, []);
 
   if (error)
@@ -93,16 +107,18 @@ export function AdminApp() {
             <NavItem to="/admin" end>
               Overview
             </NavItem>
-            <a href={`/broadcasts/${encodeURIComponent(catalog.channelId)}/admin`}>
+            <Link to={`/broadcasts/${encodeURIComponent(catalog.channelId)}/admin`}>
               Video &amp; cameras
-            </a>
+            </Link>
             <NavItem to="/admin/units">Units</NavItem>
             <NavItem to="/admin/schedules">Schedules</NavItem>
             <NavItem to="/admin/people">People &amp; access</NavItem>
           </nav>
           <div className="admin-account">
             <span>{session.email}</span>
-            <a href="/broadcaster">Broadcaster view</a>
+            <Link to={`/broadcasts/${encodeURIComponent(catalog.channelId)}/broadcaster`}>
+              Broadcaster view
+            </Link>
           </div>
         </aside>
         <main className="admin-content">
@@ -134,13 +150,10 @@ export function Overview() {
       </div>
       <section className="admin-panel">
         <h2>Broadcast controls</h2>
-        <p>
-          Camera, source, and live broadcast controls remain in the existing control room while
-          administration moves here.
-        </p>
-        <a className="button primary" href={`/broadcasts/${encodeURIComponent(channelId)}/admin`}>
+        <p>Configure camera control, video sources, and preview playback in the control room.</p>
+        <Link className="button primary" to={`/broadcasts/${encodeURIComponent(channelId)}/admin`}>
           Open video &amp; cameras
-        </a>
+        </Link>
       </section>
     </Page>
   );
