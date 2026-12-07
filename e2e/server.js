@@ -333,7 +333,7 @@ server = http.createServer(async (req, res) => {
     }
     if (url.pathname === "/api/health") {
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ ingest: null }));
+      res.end(JSON.stringify({ backend: { ok: true, ready: true, readers: 0 }, ingest: null }));
       return;
     }
     if (url.pathname === "/api/events") {
@@ -384,6 +384,16 @@ server = http.createServer(async (req, res) => {
       };
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify(broadcasterState));
+      return;
+    }
+    if (url.pathname === "/api/sources") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ sources: [] }));
+      return;
+    }
+    if (url.pathname === "/api/admin/camera/capture-all") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ stage: "idle" }));
       return;
     }
     if (url.pathname === "/api/admin/catalog") {
