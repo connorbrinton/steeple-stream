@@ -30,8 +30,8 @@ function worker(publicViewer) {
     URL,
     Response,
     precache() {},
-    matchPrecache: async (path) => entries.get(path),
-    fetch: async () => network,
+    matchPrecache: async (path) => entries.get(path)?.clone(),
+    fetch: async () => network.clone(),
     self: {
       __WB_MANIFEST: [],
       location: { origin },
