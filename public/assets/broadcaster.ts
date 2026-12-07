@@ -474,7 +474,7 @@ export function mountBroadcaster(root: ParentNode = document) {
     }
     try {
       await post("/api/ptz/recall", { presetId, mode: "native" }, "POST", false);
-      if (request !== latestRecall || !ptzControls.contains(button)) return;
+      if (signal.aborted || request !== latestRecall || !ptzControls.contains(button)) return;
       button.classList.remove("preset-pending");
       button.removeAttribute("aria-busy");
       // Restart the recent-request animation even when the same preset is tapped again.
@@ -482,7 +482,7 @@ export function mountBroadcaster(root: ParentNode = document) {
       button.classList.add("preset-recent");
       refresh().catch(console.error);
     } catch {
-      if (request !== latestRecall) return;
+      if (signal.aborted || request !== latestRecall) return;
       button.classList.remove("preset-pending");
       button.removeAttribute("aria-busy");
     }
