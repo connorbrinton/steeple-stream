@@ -28,7 +28,10 @@ function harness() {
   const alerts = [];
   const context = vm.createContext({
     document: {
-      querySelector: (id) => (id === "#ptz-controls" ? controls : { addEventListener() {} }),
+      querySelector: (id) =>
+        id === "#ptz-controls"
+          ? controls
+          : { addEventListener() {}, closest: () => ({ addEventListener() {} }) },
     },
     fetch(url) {
       if (url === "/api/session") return new Promise(() => {});
@@ -42,10 +45,13 @@ function harness() {
     AbortSignal: { timeout: () => undefined },
     console,
     setInterval() {},
+    setTimeout,
+    clearTimeout,
   });
-  // Manual controls are exercised separately; keep this harness focused on preset feedback.
+  // Manual controls and framing are exercised separately; stub their installers here.
   context.installManualCamera = () => {};
-  vm.runInContext(source.replace(/^import .*manual-camera.*;\n/m, ""), context);
+  context.installFrameShot = () => {};
+  vm.runInContext(source.replace(/^import .*(manual-camera|frame-shot).*;\n/gm, ""), context);
   // The unit test bypasses real session establishment and supplies a valid CSRF token.
   vm.runInContext('csrfToken = "test"', context);
   context.refresh = async () => {};

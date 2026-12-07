@@ -19,9 +19,11 @@ for (const forceFallback of [false, true]) {
           });
         }
         await page.goto("/broadcasts/stakecenter/broadcaster");
-        await page.addStyleTag({
-          content: `.operator-panel { height: ${contentHeight}px; overflow: hidden; }`,
-        });
+        await page.evaluate((height) => {
+          const panel = document.querySelector(".operator-panel");
+          panel.style.height = `${height}px`;
+          panel.style.overflow = "hidden";
+        }, contentHeight);
         await page.evaluate(
           () =>
             new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),

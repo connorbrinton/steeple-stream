@@ -26,7 +26,7 @@ self.addEventListener("message", (event) => {
 });
 
 function isPublicAppPath(pathname) {
-  return pathname === "/" || /^\/broadcasts\/[^/]+\/\d{4}-\d{2}-\d{2}$/.test(pathname);
+  return pathname === "/" || /^\/broadcasts\/[^/]+(?:\/\d{4}-\d{2}-\d{2})?$/.test(pathname);
 }
 
 function isBroadcasterPath(pathname) {
@@ -57,13 +57,20 @@ self.addEventListener("fetch", (event) => {
         if (!channel || publicViewer === null) return fetch(request);
         if (url.pathname === "/broadcaster" || (url.pathname === "/" && publicViewer === "false"))
           return Response.redirect(new URL("/broadcasts/" + channel + "/broadcaster", url).href);
-        return publicViewer === "true" ? shell : fetch(request);
+        if (publicViewer !== "true") return fetch(request);
+        if (/^\/broadcasts\/[^/]+$/.test(url.pathname) && url.pathname !== "/broadcasts/" + channel)
+          return fetch(request);
+        return shell;
       })(),
     );
     return;
   }
 
-  if (url.pathname.startsWith("/build/") || url.pathname === "/assets/early-play.js") {
+  if (
+    url.pathname.startsWith("/build/") ||
+    url.pathname === "/assets/early-play.js" ||
+    url.pathname === "/vendor/hls.min.js"
+  ) {
     event.respondWith(
       (async () => {
         // Only routes served from a cached shell may use its cached assets.

@@ -4,7 +4,14 @@ import vm from "node:vm";
 import fs from "node:fs/promises";
 
 const source = await fs.readFile(new URL("../.test-build/player.js", import.meta.url), "utf8");
-class Element extends EventTarget {}
+class Element extends EventTarget {
+  attributes = new Set();
+  toggleAttribute(name, force) {
+    if (force) this.attributes.add(name);
+    else this.attributes.delete(name);
+    return force;
+  }
+}
 function harness(storage = new Map()) {
   const context = vm.createContext({
     window: { SteepleComponent: { mount() {} } },

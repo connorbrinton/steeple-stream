@@ -1177,7 +1177,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   if (method === "GET" && url.pathname === `/broadcasts/${config.channelId}`) {
     requireCapability("publicViewer");
-    await sendStatic(res, publicDir, "/viewer.html");
+    await sendStatic(res, publicDir, "/index.html");
     return;
   }
 

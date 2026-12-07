@@ -128,40 +128,59 @@ export function installManualCamera(csrf: () => string) {
   };
   window.addEventListener("blur", reset, options);
   window.addEventListener("pagehide", reset, options);
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) reset();
-  }, options);
-  window.addEventListener("gamepaddisconnected", (event) => {
-    if (event.gamepad.index === activePad) reset();
-  }, options);
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) reset();
+    },
+    options,
+  );
+  window.addEventListener(
+    "gamepaddisconnected",
+    (event) => {
+      if (event.gamepad.index === activePad) reset();
+    },
+    options,
+  );
   window.addEventListener("camera-source-changed", reset, options);
   window.addEventListener("camera-framing-open", reset, options);
-  document.querySelector("#ptz-controls")?.addEventListener("click", reset, { ...options, capture: true });
+  document.querySelector("#ptz-controls")?.addEventListener("click", reset, {
+    ...options,
+    capture: true,
+  });
   for (const pad of [panPad, zoomPad]) {
-    pad.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || drags.has(pad)) return;
-      if (!drags.size) reset();
-      const rect = pad.getBoundingClientRect();
-      drags.set(pad, {
-        id: event.pointerId,
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-        radius: Math.min(panPad.clientWidth, pad.clientHeight) * 0.35,
-      });
-      pad.setPointerCapture(event.pointerId);
-      renderJoysticks();
-      event.preventDefault();
-    }, options);
-    pad.addEventListener("pointermove", (event) => {
-      const drag = drags.get(pad);
-      if (!drag || drag.id !== event.pointerId) return;
-      const rect = pad.getBoundingClientRect();
-      const dx = event.clientX - rect.left - drag.x;
-      const dy = event.clientY - rect.top - drag.y;
-      if (pad === panPad) Object.assign(pointer, joystickVelocity(dx, dy, drag.radius));
-      else pointer.zoom = deadZone(-dy / drag.radius) * maximumSpeed;
-      event.preventDefault();
-    }, options);
+    pad.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (event.button !== 0 || drags.has(pad)) return;
+        if (!drags.size) reset();
+        const rect = pad.getBoundingClientRect();
+        drags.set(pad, {
+          id: event.pointerId,
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+          radius: Math.min(panPad.clientWidth, pad.clientHeight) * 0.35,
+        });
+        pad.setPointerCapture(event.pointerId);
+        renderJoysticks();
+        event.preventDefault();
+      },
+      options,
+    );
+    pad.addEventListener(
+      "pointermove",
+      (event) => {
+        const drag = drags.get(pad);
+        if (!drag || drag.id !== event.pointerId) return;
+        const rect = pad.getBoundingClientRect();
+        const dx = event.clientX - rect.left - drag.x;
+        const dy = event.clientY - rect.top - drag.y;
+        if (pad === panPad) Object.assign(pointer, joystickVelocity(dx, dy, drag.radius));
+        else pointer.zoom = deadZone(-dy / drag.radius) * maximumSpeed;
+        event.preventDefault();
+      },
+      options,
+    );
     const release = (event: PointerEvent) => {
       if (drags.get(pad)?.id !== event.pointerId) return;
       drags.delete(pad);

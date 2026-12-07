@@ -1,4 +1,7 @@
 window.SteeplePlayer = {
+  destroy(container) {
+    destroy(container);
+  },
   renderPreviewStatus(container, source, audience = "broadcaster") {
     const configured =
       source?.type === "ndi"

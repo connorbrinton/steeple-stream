@@ -74,6 +74,7 @@ export default defineConfig({
         additionalManifestEntries: [
           { url: "/operator-shell", revision: revision("broadcaster.html") },
           { url: "/app-shell", revision: revision("index.html") },
+          { url: "/vendor/hls.min.js", revision: revision("vendor/hls.min.js") },
           { url: "/assets/early-play.js", revision: revision("assets/early-play.js") },
         ],
         manifestTransforms: [
@@ -85,6 +86,7 @@ export default defineConfig({
                 if (
                   pathname === "/operator-shell" ||
                   pathname === "/app-shell" ||
+                  pathname === "/vendor/hls.min.js" ||
                   pathname === "/assets/early-play.js"
                 )
                   return [entry];
@@ -113,7 +115,6 @@ export default defineConfig({
         broadcaster: resolve(import.meta.dirname, "entries/broadcaster.ts"),
         app: resolve(import.meta.dirname, "../../frontend/entries/app.tsx"),
         player: resolve(import.meta.dirname, "entries/player.ts"),
-        viewer: resolve(import.meta.dirname, "entries/viewer.ts"),
       },
       output: {
         entryFileNames: "[name].js",

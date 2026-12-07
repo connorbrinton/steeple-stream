@@ -231,6 +231,17 @@ server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
+    if (url.pathname === "/app-shell") {
+      await sendStatic(res, path.join(dir, "../public"), "/index.html", {
+        "x-steeple-channel": "stakecenter",
+        "x-steeple-public-viewer": "true",
+      });
+      return;
+    }
+    if (url.pathname === "/broadcasts/stakecenter") {
+      await sendStatic(res, path.join(dir, "../public"), "/index.html");
+      return;
+    }
     if (url.pathname === "/operator-shell") {
       await sendStatic(res, path.join(dir, "../public"), "/broadcaster.html");
       return;
@@ -485,7 +496,7 @@ server = http.createServer(async (req, res) => {
       return;
     }
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
-      await sendStatic(res, path.join(dir, "../public"), "/manage.html");
+      await sendStatic(res, path.join(dir, "../public"), "/index.html");
       return;
     }
     if (url.pathname === "/broadcasts/stakecenter/broadcaster") {
