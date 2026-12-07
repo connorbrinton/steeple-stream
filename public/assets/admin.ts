@@ -122,7 +122,7 @@ export function mountCameraAdmin(root: ParentNode = document) {
   };
   const request = (url: string, options: RequestInit = {}) => {
     signal.throwIfAborted();
-    return fetch(url, { ...options, signal });
+    return fetch(url, { ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
   };
   const requestJson = async (url: string) => {
     const response = await request(url);
@@ -824,7 +824,11 @@ export function mountCameraAdmin(root: ParentNode = document) {
     repeat(() => refresh().catch(reportError), 30000);
   }
 
-  void initialize().catch(reportError);
+  void initialize().catch((error: unknown) => {
+    if (signal.aborted) return;
+    statusLabel.textContent = "Administration unavailable — reconnect and reload";
+    reportError(error);
+  });
 
   return () => {
     if (signal.aborted) return;
