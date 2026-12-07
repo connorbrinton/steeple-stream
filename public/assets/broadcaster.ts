@@ -134,34 +134,43 @@ export function mountBroadcaster(root: ParentNode = document) {
         ? "Destination saved · " + state.status + (state.lastError ? " · " + state.lastError : "")
         : "RTMPS disabled. Local broadcasting is unaffected.";
     } catch {
-      if (!signal.aborted) rtmpsStatus.textContent = "RTMPS status unavailable; check your connection.";
+      if (!signal.aborted)
+        rtmpsStatus.textContent = "RTMPS status unavailable; check your connection.";
     }
   }
 
-  root.querySelector("#rtmps-save")!.addEventListener("click", async () => {
-    try {
-      await post(
-        "/api/broadcast/rtmps",
-        {
-          serverUrl: rtmpsServer.value,
-          streamKey: rtmpsKey.value,
-        },
-        "PUT",
-        false,
-      );
-      await refreshRtmps(true);
-    } catch (error) {
-      console.warn("Could not save RTMPS settings", error);
-    }
-  }, { signal });
-  root.querySelector("#rtmps-disable")!.addEventListener("click", async () => {
-    try {
-      await post("/api/broadcast/rtmps", { enabled: false }, "PUT", false);
-      await refreshRtmps(true);
-    } catch (error) {
-      console.warn("Could not disable RTMPS", error);
-    }
-  }, { signal });
+  root.querySelector("#rtmps-save")!.addEventListener(
+    "click",
+    async () => {
+      try {
+        await post(
+          "/api/broadcast/rtmps",
+          {
+            serverUrl: rtmpsServer.value,
+            streamKey: rtmpsKey.value,
+          },
+          "PUT",
+          false,
+        );
+        await refreshRtmps(true);
+      } catch (error) {
+        console.warn("Could not save RTMPS settings", error);
+      }
+    },
+    { signal },
+  );
+  root.querySelector("#rtmps-disable")!.addEventListener(
+    "click",
+    async () => {
+      try {
+        await post("/api/broadcast/rtmps", { enabled: false }, "PUT", false);
+        await refreshRtmps(true);
+      } catch (error) {
+        console.warn("Could not disable RTMPS", error);
+      }
+    },
+    { signal },
+  );
 
   let latestHealth: { ingest?: unknown } | null = null;
   let latestState: unknown = null;
@@ -176,19 +185,26 @@ export function mountBroadcaster(root: ParentNode = document) {
   const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
   let presetSignature = "";
   let latestRecall = 0;
-  let pendingSmoothRecall: { operationId: string; finish(error: string | null): void } | null = null;
+  let pendingSmoothRecall: { operationId: string; finish(error: string | null): void } | null =
+    null;
   let currentPresetId: string | null = null;
   let manualSourceSignature = "";
 
   root.querySelector("#start")!.addEventListener("click", () => startBroadcast(), { signal });
-  root.querySelector("#unit-dialog-cancel")!.addEventListener("click", () => unitDialog.close(), { signal });
+  root
+    .querySelector("#unit-dialog-cancel")!
+    .addEventListener("click", () => unitDialog.close(), { signal });
   root
     .querySelector("#chapel")!
     .addEventListener("click", () => post("/api/broadcast/mode", { mode: "chapel" }), { signal });
   root
     .querySelector("#sacrament")!
-    .addEventListener("click", () => post("/api/broadcast/mode", { mode: "sacrament" }), { signal });
-  root.querySelector("#end")!.addEventListener("click", () => post("/api/broadcast/end"), { signal });
+    .addEventListener("click", () => post("/api/broadcast/mode", { mode: "sacrament" }), {
+      signal,
+    });
+  root
+    .querySelector("#end")!
+    .addEventListener("click", () => post("/api/broadcast/end"), { signal });
 
   async function post(
     url,
@@ -378,11 +394,17 @@ export function mountBroadcaster(root: ParentNode = document) {
       button.title = cameraReady
         ? `Camera preset ${preset.ndiPreset}`
         : "Camera control source is not configured";
-      button.addEventListener("click", () => recallPreset(button, preset.id, !!preset.position), { signal });
-      button.addEventListener("animationend", (event) => {
-        if (event.target === button && event.animationName.startsWith("preset-recent"))
-          button.classList.remove("preset-recent");
-      }, { signal });
+      button.addEventListener("click", () => recallPreset(button, preset.id, !!preset.position), {
+        signal,
+      });
+      button.addEventListener(
+        "animationend",
+        (event) => {
+          if (event.target === button && event.animationName.startsWith("preset-recent"))
+            button.classList.remove("preset-recent");
+        },
+        { signal },
+      );
       groups.get(group).append(button);
     }
     renderCurrentPreset();
@@ -438,7 +460,13 @@ export function mountBroadcaster(root: ParentNode = document) {
       pendingSmoothRecall = { operationId, finish };
       statusTimer = setTimeout(() => void checkResult(), 6500);
       try {
-        await post("/api/ptz/recall", { presetId, mode: "smooth", operationId }, "POST", false, true);
+        await post(
+          "/api/ptz/recall",
+          { presetId, mode: "smooth", operationId },
+          "POST",
+          false,
+          true,
+        );
       } catch {
         finish(null);
       }
@@ -637,37 +665,57 @@ export function mountBroadcaster(root: ParentNode = document) {
 
       const events = new EventSource("/api/events");
       eventStream = events;
-      events.addEventListener("version", (event) => {
-        const { commit } = JSON.parse(event.data);
-        if (typeof commit === "string" && commit !== clientCommit) checkForUpdate();
-      }, { signal });
-      events.addEventListener("preset-recall-result", (event) => {
-        const { operationId, error } = JSON.parse(event.data);
-        const pending = pendingSmoothRecall;
-        if (pending && pending.operationId === operationId) pending.finish(error);
-      }, { signal });
-      events.addEventListener("camera-preset", (event) => {
-        currentPresetId = JSON.parse(event.data).presetId;
-        renderCurrentPreset();
-      }, { signal });
-      events.addEventListener("error", () => {
-        currentPresetId = null;
-        renderCurrentPreset();
-        void connect();
-      }, { signal });
+      events.addEventListener(
+        "version",
+        (event) => {
+          const { commit } = JSON.parse(event.data);
+          if (typeof commit === "string" && commit !== clientCommit) checkForUpdate();
+        },
+        { signal },
+      );
+      events.addEventListener(
+        "preset-recall-result",
+        (event) => {
+          const { operationId, error } = JSON.parse(event.data);
+          const pending = pendingSmoothRecall;
+          if (pending && pending.operationId === operationId) pending.finish(error);
+        },
+        { signal },
+      );
+      events.addEventListener(
+        "camera-preset",
+        (event) => {
+          currentPresetId = JSON.parse(event.data).presetId;
+          renderCurrentPreset();
+        },
+        { signal },
+      );
+      events.addEventListener(
+        "error",
+        () => {
+          currentPresetId = null;
+          renderCurrentPreset();
+          void connect();
+        },
+        { signal },
+      );
       events.addEventListener("state", (event) => renderState(JSON.parse(event.data)), { signal });
-      events.addEventListener("health", (event) => {
-        const healthState = JSON.parse(event.data);
-        latestHealth = healthState;
-        if (
-          previewRequested &&
-          window.SteeplePlayer &&
-          latestState &&
-          previewStreamKey(healthState.ingest) !== latestPreviewSignature
-        ) {
-          renderPreview(latestState);
-        }
-      }, { signal });
+      events.addEventListener(
+        "health",
+        (event) => {
+          const healthState = JSON.parse(event.data);
+          latestHealth = healthState;
+          if (
+            previewRequested &&
+            window.SteeplePlayer &&
+            latestState &&
+            previewStreamKey(healthState.ingest) !== latestPreviewSignature
+          ) {
+            renderPreview(latestState);
+          }
+        },
+        { signal },
+      );
     } catch (error) {
       if (signal.aborted) return;
       statusLabel.textContent = "Disconnected · retrying";
@@ -766,42 +814,58 @@ export function mountBroadcaster(root: ParentNode = document) {
   previewPanel.addEventListener("pointermove", showPreviewInfo, { signal });
   previewPanel.addEventListener("pointerdown", showPreviewInfo, { signal });
 
-  diagnosticsOpen.addEventListener("click", () => {
-    diagnosticsDialog.showModal();
-    void refreshDiagnostics();
-  }, { signal });
-  root.querySelector("#diagnostics-recheck")!.addEventListener("click", () => {
-    void refreshDiagnostics();
-  }, { signal });
-  root.querySelector("#diagnostics-close")!.addEventListener("click", () => {
-    diagnosticsDialog.close();
-  }, { signal });
-  root.querySelector("#diagnostics-copy")!.addEventListener("click", () => {
-    const report = diagnosticIds
-      .map(([label, id]) => `${label}: ${root.querySelector<HTMLElement>(`#${id}`)!.textContent}`)
-      .join("\n");
-    diagnosticsCopyStatus.hidden = true;
-    // Clipboard access requires a user gesture; invoke it synchronously.
-    let copyResult: Promise<void>;
-    try {
-      copyResult = navigator.clipboard.writeText(report);
-    } catch (error) {
-      copyResult = Promise.reject(error);
-    }
-    void copyResult.then(
-      () => {
-        if (signal.aborted) return;
-        diagnosticsCopyStatus.textContent = "Diagnostics copied";
-        diagnosticsCopyStatus.hidden = false;
-      },
-      (error) => {
-        if (signal.aborted) return;
-        console.warn("Could not copy diagnostic report", error);
-        diagnosticsCopyStatus.textContent = "Copy failed; you can select the values above";
-        diagnosticsCopyStatus.hidden = false;
-      },
-    );
-  }, { signal });
+  diagnosticsOpen.addEventListener(
+    "click",
+    () => {
+      diagnosticsDialog.showModal();
+      void refreshDiagnostics();
+    },
+    { signal },
+  );
+  root.querySelector("#diagnostics-recheck")!.addEventListener(
+    "click",
+    () => {
+      void refreshDiagnostics();
+    },
+    { signal },
+  );
+  root.querySelector("#diagnostics-close")!.addEventListener(
+    "click",
+    () => {
+      diagnosticsDialog.close();
+    },
+    { signal },
+  );
+  root.querySelector("#diagnostics-copy")!.addEventListener(
+    "click",
+    () => {
+      const report = diagnosticIds
+        .map(([label, id]) => `${label}: ${root.querySelector<HTMLElement>(`#${id}`)!.textContent}`)
+        .join("\n");
+      diagnosticsCopyStatus.hidden = true;
+      // Clipboard access requires a user gesture; invoke it synchronously.
+      let copyResult: Promise<void>;
+      try {
+        copyResult = navigator.clipboard.writeText(report);
+      } catch (error) {
+        copyResult = Promise.reject(error);
+      }
+      void copyResult.then(
+        () => {
+          if (signal.aborted) return;
+          diagnosticsCopyStatus.textContent = "Diagnostics copied";
+          diagnosticsCopyStatus.hidden = false;
+        },
+        (error) => {
+          if (signal.aborted) return;
+          console.warn("Could not copy diagnostic report", error);
+          diagnosticsCopyStatus.textContent = "Copy failed; you can select the values above";
+          diagnosticsCopyStatus.hidden = false;
+        },
+      );
+    },
+    { signal },
+  );
 
   async function registerOfflineShell() {
     if (!("serviceWorker" in navigator)) return;
@@ -814,7 +878,9 @@ export function mountBroadcaster(root: ParentNode = document) {
       if (signal.aborted || controller !== navigator.serviceWorker.controller) return;
       refreshUpdate.hidden = !/^[0-9a-f]{40}$/i.test(revision) || revision === clientCommit;
     };
-    navigator.serviceWorker.addEventListener("controllerchange", () => void checkUpdateReady(), { signal });
+    navigator.serviceWorker.addEventListener("controllerchange", () => void checkUpdateReady(), {
+      signal,
+    });
     try {
       const registration = await navigator.serviceWorker.register("/sw.js", {
         scope: "/",
@@ -846,9 +912,13 @@ export function mountBroadcaster(root: ParentNode = document) {
         },
         5 * 60 * 1000,
       );
-      document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) checkForUpdate();
-      }, { signal });
+      document.addEventListener(
+        "visibilitychange",
+        () => {
+          if (!document.hidden) checkForUpdate();
+        },
+        { signal },
+      );
     } catch (error) {
       console.warn("Offline shell could not be installed", error);
     }
