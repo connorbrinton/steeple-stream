@@ -122,7 +122,10 @@ export function mountCameraAdmin(root: ParentNode = document) {
   };
   const request = (url: string, options: RequestInit = {}) => {
     signal.throwIfAborted();
-    return fetch(url, { ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
+    return fetch(url, {
+      ...options,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    });
   };
   const requestJson = async (url: string) => {
     const response = await request(url);
