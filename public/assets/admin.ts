@@ -346,7 +346,9 @@ export function mountCameraAdmin(root: ParentNode = document) {
     },
     { signal },
   );
-  sourceType.addEventListener("change", () => updateSourceFieldVisibility(sourceType.value), { signal });
+  sourceType.addEventListener("change", () => updateSourceFieldVisibility(sourceType.value), {
+    signal,
+  });
   sourceForm.addEventListener(
     "submit",
     async (event) => {
@@ -600,7 +602,10 @@ export function mountCameraAdmin(root: ParentNode = document) {
     button.disabled = source.id === selectingCameraControlSourceId;
     button.textContent =
       source.id === selectingCameraControlSourceId ? "Saving..." : "Use for Camera";
-    button.addEventListener("click", () => void selectCameraControlSource(source).catch(reportError));
+    button.addEventListener(
+      "click",
+      () => void selectCameraControlSource(source).catch(reportError),
+    );
     return button;
   }
 
@@ -768,7 +773,11 @@ export function mountCameraAdmin(root: ParentNode = document) {
 
     if (ingest?.lastError) {
       health.append(
-        healthItem("Last error", "bad", `${ingest.lastError.category}: ${ingest.lastError.message}`),
+        healthItem(
+          "Last error",
+          "bad",
+          `${ingest.lastError.category}: ${ingest.lastError.message}`,
+        ),
       );
     }
   }
