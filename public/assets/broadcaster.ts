@@ -641,7 +641,7 @@ export function mountBroadcaster(root: ParentNode = document) {
   if (window.SteepleEarlyPlay?.requested) requestPreview();
 
   /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
-  let checkForUpdate = () => {};
+  let checkForUpdate: (() => void) | undefined;
 
   async function connect() {
     if (signal.aborted || sessionPending || signInPending) return;
@@ -669,7 +669,7 @@ export function mountBroadcaster(root: ParentNode = document) {
         "version",
         (event) => {
           const { commit } = JSON.parse(event.data);
-          if (typeof commit === "string" && commit !== clientCommit) checkForUpdate();
+          if (typeof commit === "string" && commit !== clientCommit) checkForUpdate?.();
         },
         { signal },
       );
@@ -903,19 +903,19 @@ export function mountBroadcaster(root: ParentNode = document) {
         void registration.update().catch(console.warn);
         void checkUpdateReady();
       };
-      checkForUpdate();
+      checkForUpdate?.();
       window.addEventListener("online", checkForUpdate, { signal });
       window.addEventListener("focus", checkForUpdate, { signal });
       repeat(
         () => {
-          if (!document.hidden && navigator.onLine) checkForUpdate();
+          if (!document.hidden && navigator.onLine) checkForUpdate?.();
         },
         5 * 60 * 1000,
       );
       document.addEventListener(
         "visibilitychange",
         () => {
-          if (!document.hidden) checkForUpdate();
+          if (!document.hidden) checkForUpdate?.();
         },
         { signal },
       );
