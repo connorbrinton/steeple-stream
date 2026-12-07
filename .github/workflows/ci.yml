@@ -26,17 +26,44 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - uses: cachix/install-nix-action@v27
       - run: npm ci
-      - name: Lint, typecheck, and build
+        id: dependencies
+      - name: Parallel quality checks
+        id: quality
+        uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
+        with:
+          prek-version: "0.5.12"
+          extra-args: --all-files
+          cache: false
+      - name: Print formatting diff on failure
+        if: ${{ !cancelled() && steps.quality.outcome == 'failure' }}
         run: |
-          npm run format:check || { npm run format; git diff --exit-code; exit 1; }
-          npm run lint
-          npm run typecheck
-          npm run build
+          npm run format
+          git diff --exit-code || true
+          git restore --worktree -- .
+      - name: Production build
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npm run build
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npm test
+
+  nix:
+    name: Nix package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v27
+      - name: Restore and save Nix store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', '**/*.nix', 'package-lock.json') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-${{ runner.arch }}-
       - name: Build Nix package
         run: nix build .#steeple-stream
-      - run: npm test
 
   browser:
     name: Player / ${{ matrix.browser }}
