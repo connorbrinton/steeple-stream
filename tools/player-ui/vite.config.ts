@@ -13,8 +13,8 @@ const revision = (file: string) =>
 
 /**
  * The web application has multiple entry points, but offline support is deliberately
- * limited to the shared React shell and broadcaster controls. Legacy viewer/admin
- * modules and media are not precached.
+ * limited to the shared React shell. Legacy camera administration and media
+ * are not precached.
  */
 function shellFiles(): Set<string> {
   type Entry = {
@@ -81,10 +81,7 @@ export default defineConfig({
             return {
               manifest: entries.flatMap((entry) => {
                 const pathname = new URL(entry.url, "https://example.invalid").pathname;
-                if (
-                  pathname === "/app-shell" ||
-                  pathname === "/vendor/hls.min.js"
-                )
+                if (pathname === "/app-shell" || pathname === "/vendor/hls.min.js")
                   return [entry];
                 const filename = pathname.replace(/^\/build\//, "").replace(/^\//, "");
                 // Workbox's Vite glob entries are relative to buildDir, but the Node
