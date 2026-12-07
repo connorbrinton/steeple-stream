@@ -67,6 +67,7 @@ test("broadcaster shortcut works offline and private root preserves its redirect
     assert.equal(response.headers.get("location"), origin + "/broadcasts/chapel/broadcaster");
   }
   assert.equal(await (await browser.request("/broadcasts/chapel/broadcaster")).text(), "app");
+  assert.equal(await (await browser.request("/broadcasts/unknown/broadcaster")).text(), "network");
   assert.equal(await (await browser.request("/broadcasts/ward/2026-12-06")).text(), "network");
   assert.equal(await (await browser.request("/broadcasts/chapel")).text(), "network");
 });
