@@ -239,25 +239,6 @@ export function mountViewer(root: HTMLElement) {
     return () => listeners.abort();
   }
 
-  function labelFor(broadcast) {
-    if (broadcast.status === "live" && broadcast.mode === "sacrament")
-      return "Sacrament in progress";
-    if (broadcast.status === "live") return "Live";
-    if (broadcast.status === "replay") return "Replay available";
-    return "Offline";
-  }
-
-  function detailsFor(broadcast, viewerCount) {
-    if (broadcast.status === "offline") return "No current broadcast.";
-    const started = broadcast.startedAt
-      ? new Date(broadcast.startedAt).toLocaleString()
-      : "unknown";
-    const expires = broadcast.expiresAt
-      ? new Date(broadcast.expiresAt).toLocaleString()
-      : "unknown";
-    return `Started ${started}. Replay expires ${expires}. Connected names recorded: ${viewerCount}.`;
-  }
-
   refresh().catch(console.error);
   const refreshTimer = setInterval(() => refresh().catch(console.error), 5000);
   const reportTimer = setInterval(() => reportPlayback(), 15000);
@@ -272,4 +253,18 @@ export function mountViewer(root: HTMLElement) {
     namePanel.style.display = "";
     playback = null;
   };
+}
+
+function labelFor(broadcast) {
+  if (broadcast.status === "live" && broadcast.mode === "sacrament") return "Sacrament in progress";
+  if (broadcast.status === "live") return "Live";
+  if (broadcast.status === "replay") return "Replay available";
+  return "Offline";
+}
+
+function detailsFor(broadcast, viewerCount) {
+  if (broadcast.status === "offline") return "No current broadcast.";
+  const started = broadcast.startedAt ? new Date(broadcast.startedAt).toLocaleString() : "unknown";
+  const expires = broadcast.expiresAt ? new Date(broadcast.expiresAt).toLocaleString() : "unknown";
+  return `Started ${started}. Replay expires ${expires}. Connected names recorded: ${viewerCount}.`;
 }
