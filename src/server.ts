@@ -1156,7 +1156,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.end();
       return;
     }
-    await sendStatic(res, publicDir, "/admin.html");
+    await sendStatic(res, publicDir, "/index.html");
     return;
   }
 
