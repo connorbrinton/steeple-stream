@@ -5,7 +5,7 @@ export function installEarlyPlay(root: ParentNode) {
   const overlay = root.querySelector<HTMLElement>("#preview-start");
   const button = root.querySelector<HTMLElement>("#preview-play");
   const message = root.querySelector<HTMLElement>("#preview-play-message");
-  if (!frame || !video || !button || !overlay || !message) return undefined;
+  if (!frame || !video || !button || !overlay || !message) return;
 
   // The player reuses this element for HLS, WebRTC, and any later fallback.
   Object.assign(frame, { steepleVideo: video });
@@ -18,13 +18,17 @@ export function installEarlyPlay(root: ParentNode) {
       // normal player will retry after media becomes available.
     });
   };
-  button.addEventListener("click", () => {
-    requested = true;
-    message.textContent = "Connecting to camera…";
-    // Invoke play() synchronously inside the user gesture, *before* awaiting
-    // any backend requests or media negotiation.
-    tryPlay();
-  }, { signal: listeners.signal });
+  button.addEventListener(
+    "click",
+    () => {
+      requested = true;
+      message.textContent = "Connecting to camera…";
+      // Invoke play() synchronously inside the user gesture, *before* awaiting
+      // any backend requests or media negotiation.
+      tryPlay();
+    },
+    { signal: listeners.signal },
+  );
 
   const earlyPlay = {
     get requested() {
