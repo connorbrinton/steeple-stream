@@ -91,7 +91,9 @@ test("gamepad waits for neutral inputs and disables on focus loss", async ({ pag
   });
   await page.goto("/broadcasts/stakecenter/broadcaster");
   await expect(page.locator("html")).toHaveAttribute("data-control-session-ready", "true");
-  await expect(page.getByText("Release sticks and triggers to enable camera control.")).toBeVisible();
+  await expect(
+    page.getByText("Release sticks and triggers to enable camera control."),
+  ).toBeVisible();
   expect(commands).toHaveLength(0);
   await page.evaluate(() => {
     window.testPad.axes[0] = 0;
@@ -111,7 +113,9 @@ test("gamepad waits for neutral inputs and disables on focus loss", async ({ pag
   const zoomPad = page.getByRole("group", { name: "Zoom joystick", exact: true });
   await expect.poll(async () => Number(await zoomPad.getAttribute("data-zoom"))).toBeGreaterThan(0);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-  await expect(page.getByText("Release sticks and triggers to enable camera control.")).toBeVisible();
+  await expect(
+    page.getByText("Release sticks and triggers to enable camera control."),
+  ).toBeVisible();
   await expect.poll(() => commands.at(-1)?.pan).toBe(0);
   await expect(panPad).toHaveAttribute("data-pan", "0");
   await expect(zoomPad).toHaveAttribute("data-zoom", "0");
