@@ -23,7 +23,11 @@ function button() {
 
 function harness() {
   const buttons = [button(), button()];
-  const controls = { querySelectorAll: () => buttons, contains: (b) => buttons.includes(b) };
+  const controls = {
+    querySelectorAll: () => buttons,
+    contains: (b) => buttons.includes(b),
+    replaceChildren() {},
+  };
   const requests = [];
   const alerts = [];
   const intervals = new Set();
