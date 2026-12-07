@@ -41,16 +41,20 @@ export function ViewerPage() {
               placeholder="Your name"
               required
             />
-            <button className="button primary" type="submit">Continue</button>
+            <button className="button primary" type="submit">
+              Continue
+            </button>
           </form>
           <p className="meta">
-            Your name helps the broadcast operator understand who is connected. It is stored only for
-            this broadcast system.
+            Your name helps the broadcast operator understand who is connected. It is stored only
+            for this broadcast system.
           </p>
         </div>
         <div className="panel">
           <h2>Status</h2>
-          <div className="meta" id="details">Loading current broadcast status.</div>
+          <div className="meta" id="details">
+            Loading current broadcast status.
+          </div>
         </div>
       </section>
     </main>
