@@ -7,6 +7,7 @@ import { App } from "../landing/App.tsx";
 import { OccurrencePage } from "../landing/OccurrencePage.tsx";
 import { ViewerPage } from "../landing/ViewerPage.tsx";
 import { AdminApp, Overview, People, Schedules, Units } from "../manage/AdminApp.tsx";
+import { CameraAdminPage } from "../manage/CameraAdminPage.tsx";
 
 if ("serviceWorker" in navigator) {
   void navigator.serviceWorker
@@ -19,6 +20,7 @@ if (!root) throw new Error("Application root element was not found");
 
 const router = createBrowserRouter([
   { path: "/", element: <App /> },
+  { path: "/broadcasts/:channelId/admin", element: <CameraAdminPage /> },
   { path: "/broadcasts/:channelId/broadcaster", element: <BroadcasterPage /> },
   { path: "/broadcasts/:channelId", element: <ViewerPage /> },
   { path: "/broadcasts/:publicId/:localDate", element: <OccurrencePage /> },
