@@ -3,8 +3,9 @@ import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const source = (await fs.readFile(new URL("../.test-build/admin.js", import.meta.url), "utf8"))
-  .replace("export function mountCameraAdmin", "function mountCameraAdmin");
+const source = (
+  await fs.readFile(new URL("../.test-build/admin.js", import.meta.url), "utf8")
+).replace("export function mountCameraAdmin", "function mountCameraAdmin");
 
 function harness() {
   const elements = new Map();
