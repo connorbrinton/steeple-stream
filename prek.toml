@@ -1,0 +1,29 @@
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "format"
+name = "Formatting"
+entry = "npm run format"
+language = "system"
+pass_filenames = false
+always_run = true
+priority = 0
+
+[[repos.hooks]]
+id = "lint"
+name = "Lint"
+entry = "npm run lint"
+language = "system"
+pass_filenames = false
+always_run = true
+priority = 0
+
+[[repos.hooks]]
+id = "typecheck"
+name = "Typecheck"
+entry = "npm run typecheck"
+language = "system"
+pass_filenames = false
+always_run = true
+priority = 0
