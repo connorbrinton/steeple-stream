@@ -206,7 +206,7 @@ server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1:4173");
   try {
     if (
-      url.pathname === "/operator-shell" ||
+      url.pathname === "/app-shell" ||
       url.pathname === "/broadcasts/stakecenter/broadcaster"
     ) {
       res.setHeader(
