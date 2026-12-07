@@ -182,10 +182,10 @@ export function mountBroadcaster(root: ParentNode = document) {
 
   root.querySelector("#start")!.addEventListener("click", () => startBroadcast(), { signal });
   root.querySelector("#unit-dialog-cancel")!.addEventListener("click", () => unitDialog.close(), { signal });
-  document
+  root
     .querySelector("#chapel")!
     .addEventListener("click", () => post("/api/broadcast/mode", { mode: "chapel" }), { signal });
-  document
+  root
     .querySelector("#sacrament")!
     .addEventListener("click", () => post("/api/broadcast/mode", { mode: "sacrament" }), { signal });
   root.querySelector("#end")!.addEventListener("click", () => post("/api/broadcast/end"), { signal });
@@ -388,7 +388,8 @@ export function mountBroadcaster(root: ParentNode = document) {
     renderCurrentPreset();
   }
 
-  async function recallPreset(button, presetId, hasPosition: boolean) {
+  async function recallPreset(button, presetId, hasPosition = false) {
+    if (signal.aborted) return;
     const request = ++latestRecall;
     const smooth = hasPosition && coordinatedRecall;
     pendingSmoothRecall?.finish(null);
@@ -882,6 +883,7 @@ export function mountBroadcaster(root: ParentNode = document) {
       disposeManual?.();
       disposeFrame?.();
       window.SteeplePlayer?.destroy(adminPreview);
+      ptzControls.replaceChildren();
       if (unitDialog.open) unitDialog.close();
       if (diagnosticsDialog.open) diagnosticsDialog.close();
       delete document.documentElement.dataset.controlSessionReady;
