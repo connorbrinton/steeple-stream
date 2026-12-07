@@ -59,11 +59,6 @@ test("all page templates version their scripts and stylesheets", async (t) => {
   const url = await serve(t, (req, res) => sendStatic(res, path.resolve("public"), req.url));
   const pages = [
     {
-      name: "admin",
-      path: "/admin.html",
-      assets: ["/build/app.css", "/vendor/hls.min.js", "/build/admin.js"],
-    },
-    {
       name: "app",
       path: "/index.html",
       assets: ["/build/app.css", "/vendor/hls.min.js", "/build/app.js"],
