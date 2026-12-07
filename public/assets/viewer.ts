@@ -191,7 +191,10 @@ export function mountViewer(root: HTMLElement) {
     );
     const body = JSON.stringify(playback);
     if (beacon)
-      navigator.sendBeacon("/api/playback-sessions", new Blob([body], { type: "application/json" }));
+      navigator.sendBeacon(
+        "/api/playback-sessions",
+        new Blob([body], { type: "application/json" }),
+      );
     else
       fetch("/api/playback-sessions", {
         method: "POST",
@@ -237,7 +240,8 @@ export function mountViewer(root: HTMLElement) {
   }
 
   function labelFor(broadcast) {
-    if (broadcast.status === "live" && broadcast.mode === "sacrament") return "Sacrament in progress";
+    if (broadcast.status === "live" && broadcast.mode === "sacrament")
+      return "Sacrament in progress";
     if (broadcast.status === "live") return "Live";
     if (broadcast.status === "replay") return "Replay available";
     return "Offline";
@@ -245,8 +249,12 @@ export function mountViewer(root: HTMLElement) {
 
   function detailsFor(broadcast, viewerCount) {
     if (broadcast.status === "offline") return "No current broadcast.";
-    const started = broadcast.startedAt ? new Date(broadcast.startedAt).toLocaleString() : "unknown";
-    const expires = broadcast.expiresAt ? new Date(broadcast.expiresAt).toLocaleString() : "unknown";
+    const started = broadcast.startedAt
+      ? new Date(broadcast.startedAt).toLocaleString()
+      : "unknown";
+    const expires = broadcast.expiresAt
+      ? new Date(broadcast.expiresAt).toLocaleString()
+      : "unknown";
     return `Started ${started}. Replay expires ${expires}. Connected names recorded: ${viewerCount}.`;
   }
 
