@@ -482,11 +482,6 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
-  if (method === "GET" && url.pathname === "/operator-shell") {
-    await sendStatic(res, publicDir, "/broadcaster.html");
-    return;
-  }
-
   if (method === "GET" && url.pathname === "/sw.js") {
     await sendStatic(res, publicDir, "/build/sw.js", {
       "cache-control": "no-cache, must-revalidate",
@@ -1171,7 +1166,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.end();
       return;
     }
-    await sendStatic(res, publicDir, "/broadcaster.html");
+    await sendStatic(res, publicDir, "/index.html");
     return;
   }
 
