@@ -502,7 +502,10 @@ server = http.createServer(async (req, res) => {
       await sendStatic(res, path.join(dir, "../public"), "/index.html");
       return;
     }
-    if (url.pathname === "/broadcasts/stakecenter/broadcaster" || url.pathname === "/broadcasts/stakecenter/admin") {
+    if (
+      url.pathname === "/broadcasts/stakecenter/broadcaster" ||
+      url.pathname === "/broadcasts/stakecenter/admin"
+    ) {
       await sendStatic(res, path.join(dir, "../public"), "/index.html");
       return;
     }
