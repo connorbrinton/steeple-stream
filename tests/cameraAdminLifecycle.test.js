@@ -30,6 +30,7 @@ function harness() {
   };
   const context = vm.createContext({
     AbortController,
+    AbortSignal,
     document: Object.assign(new EventTarget(), {
       createElement: () => new Element(),
       createTextNode: (value) => value,
