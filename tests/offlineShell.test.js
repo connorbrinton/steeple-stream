@@ -17,12 +17,10 @@ function worker(publicViewer) {
       "x-steeple-public-viewer": String(publicViewer),
     },
   });
-  const operatorShell = new Response("operator");
   const asset = new Response("bundle");
   const network = new Response("network");
   const entries = new Map([
     ["/app-shell", appShell],
-    ["/operator-shell", operatorShell],
     ["/build/app.js", asset],
     ["/vendor/hls.min.js", asset],
   ]);
@@ -68,7 +66,7 @@ test("broadcaster shortcut works offline and private root preserves its redirect
     assert.equal(response.status, 302);
     assert.equal(response.headers.get("location"), origin + "/broadcasts/chapel/broadcaster");
   }
-  assert.equal(await (await browser.request("/broadcasts/chapel/broadcaster")).text(), "operator");
+  assert.equal(await (await browser.request("/broadcasts/chapel/broadcaster")).text(), "app");
   assert.equal(await (await browser.request("/broadcasts/ward/2026-12-06")).text(), "network");
   assert.equal(await (await browser.request("/broadcasts/chapel")).text(), "network");
 });
