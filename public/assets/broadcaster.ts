@@ -60,7 +60,7 @@ function workerCommit(worker: ServiceWorker | null): Promise<string> {
 
 async function cacheDiagnostics(): Promise<string> {
   if (!("caches" in window)) return "Cache Storage unavailable";
-  const required = ["/operator-shell", "/build/broadcaster.js", "/build/app.css"];
+  const required = ["/app-shell", "/build/app.js", "/build/app.css"];
   const keys = (await caches.keys()).filter((key) => key.startsWith("workbox-precache-"));
   if (!keys.length) return "No Workbox cache installed";
   const descriptions: string[] = [];
