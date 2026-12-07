@@ -242,17 +242,13 @@ server = http.createServer(async (req, res) => {
       await sendStatic(res, path.join(dir, "../public"), "/index.html");
       return;
     }
-    if (url.pathname === "/operator-shell") {
-      await sendStatic(res, path.join(dir, "../public"), "/broadcaster.html");
-      return;
-    }
-    if (url.pathname === "/sw.js" || url.pathname === "/build/broadcaster.js") {
+    if (url.pathname === "/sw.js" || url.pathname === "/build/app.js") {
       const publicDir = path.join(dir, "../public");
-      const file = url.pathname === "/sw.js" ? "build/sw.js" : "build/broadcaster.js";
+      const file = url.pathname === "/sw.js" ? "build/sw.js" : "build/app.js";
       let script = replaceCommit(await fs.readFile(path.join(publicDir, file), "utf8"));
       if (url.pathname === "/sw.js" && workerRevision)
         script = script.replace(
-          /"revision":"([^"]+)"(,"url":"\/build\/broadcaster.js")/,
+          /"revision":"([^"]+)"(,"url":"\/build\/app.js")/,
           `"revision":"$1-${workerRevision}"$2`,
         );
       res.writeHead(200, {
@@ -500,7 +496,7 @@ server = http.createServer(async (req, res) => {
       return;
     }
     if (url.pathname === "/broadcasts/stakecenter/broadcaster") {
-      await sendStatic(res, path.join(dir, "../public"), "/broadcaster.html");
+      await sendStatic(res, path.join(dir, "../public"), "/index.html");
       return;
     }
     if (url.pathname === "/" || url.pathname === "/fixture.js") {
