@@ -1,7 +1,7 @@
 import { matchPrecache, precache } from "workbox-precaching";
 
 // Workbox handles revisions, atomic installation, and obsolete entry cleanup.
-// Do not add a global precache route: legacy admin/viewer pages still receive
+// Do not add a global precache route: legacy camera administration pages still receive
 // network HTML and must not mix it with a different cached build.
 // oxlint-disable-next-line no-underscore-dangle -- Workbox injection point is required.
 precache(self.__WB_MANIFEST);
@@ -41,7 +41,9 @@ self.addEventListener("fetch", (event) => {
 
   if (
     request.mode === "navigate" &&
-    (isPublicAppPath(url.pathname) || isBroadcasterPath(url.pathname) || url.pathname === "/broadcaster")
+    (isPublicAppPath(url.pathname) ||
+      isBroadcasterPath(url.pathname) ||
+      url.pathname === "/broadcaster")
   ) {
     event.respondWith(
       (async () => {
@@ -63,10 +65,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (
-    url.pathname.startsWith("/build/") ||
-    url.pathname === "/vendor/hls.min.js"
-  ) {
+  if (url.pathname.startsWith("/build/") || url.pathname === "/vendor/hls.min.js") {
     event.respondWith(
       (async () => {
         // Only routes served from a cached shell may use its cached assets.
