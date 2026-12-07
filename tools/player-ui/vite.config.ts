@@ -12,9 +12,8 @@ const revision = (file: string) =>
     .digest("hex");
 
 /**
- * The web application has multiple entry points, but offline support is deliberately
- * limited to the shared React shell. Legacy camera administration and media
- * are not precached.
+ * Precache the shared React application and its static dependencies.
+ * Media and API responses are not precached.
  */
 function shellFiles(): Set<string> {
   type Entry = {
@@ -103,7 +102,6 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rollupOptions: {
       input: {
-        admin: resolve(import.meta.dirname, "entries/admin.ts"),
         app: resolve(import.meta.dirname, "../../frontend/entries/app.tsx"),
         player: resolve(import.meta.dirname, "entries/player.ts"),
       },
