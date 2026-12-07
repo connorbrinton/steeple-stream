@@ -4,7 +4,7 @@ repo = "local"
 [[repos.hooks]]
 id = "format"
 name = "Formatting"
-entry = "npm run format"
+entry = "npm run format:check"
 language = "system"
 pass_filenames = false
 always_run = true
