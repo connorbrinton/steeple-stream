@@ -33,6 +33,14 @@ function isBroadcasterPath(pathname) {
   return /^\/broadcasts\/[^/]+\/broadcaster$/.test(pathname);
 }
 
+function isCameraAdminPath(pathname) {
+  return /^\/broadcasts\/[^/]+\/admin$/.test(pathname);
+}
+
+function isManagementPath(pathname) {
+  return /^\/admin(?:\/(?:units|schedules|people))?\/?$/.test(pathname);
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -43,6 +51,8 @@ self.addEventListener("fetch", (event) => {
     request.mode === "navigate" &&
     (isPublicAppPath(url.pathname) ||
       isBroadcasterPath(url.pathname) ||
+      isCameraAdminPath(url.pathname) ||
+      isManagementPath(url.pathname) ||
       url.pathname === "/broadcaster")
   ) {
     event.respondWith(
@@ -54,6 +64,9 @@ self.addEventListener("fetch", (event) => {
         if (!channel || publicViewer === null) return fetch(request);
         if (url.pathname === "/broadcaster" || (url.pathname === "/" && publicViewer === "false"))
           return Response.redirect(new URL("/broadcasts/" + channel + "/broadcaster", url).href);
+        if (isManagementPath(url.pathname)) return shell;
+        if (isCameraAdminPath(url.pathname))
+          return url.pathname === "/broadcasts/" + channel + "/admin" ? shell : fetch(request);
         if (isBroadcasterPath(url.pathname))
           return url.pathname === "/broadcasts/" + channel + "/broadcaster"
             ? shell
@@ -81,7 +94,13 @@ self.addEventListener("fetch", (event) => {
           (request.referrer.startsWith(self.location.origin) ? request.referrer : "");
         if (pageUrl) {
           const pathname = new URL(pageUrl).pathname;
-          if (!isBroadcasterPath(pathname) && !isPublicAppPath(pathname)) return fetch(request);
+          if (
+            !isBroadcasterPath(pathname) &&
+            !isPublicAppPath(pathname) &&
+            !isCameraAdminPath(pathname) &&
+            !isManagementPath(pathname)
+          )
+            return fetch(request);
         }
         return (await matchPrecache(url.pathname)) || fetch(request);
       })(),
