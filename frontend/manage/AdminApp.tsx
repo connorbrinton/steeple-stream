@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { getJson, sendJson } from "../shared/api.ts";
+import { ApiError, getJson, sendJson } from "../shared/api.ts";
 
 type UnitType = "ward" | "branch" | "stake" | "other";
 type BroadcastKind = "sacrament-meeting" | "stake-conference" | "other";
@@ -60,12 +60,23 @@ export function AdminApp() {
   const [error, setError] = useState("");
   const reload = async () => setCatalog(await getJson<Catalog>("/api/admin/catalog"));
   useEffect(() => {
-    Promise.all([getJson<Session>("/api/session"), getJson<Catalog>("/api/admin/catalog")])
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([getJson<Session>("/api/session", signal), getJson<Catalog>("/api/admin/catalog", signal)])
       .then(([nextSession, nextCatalog]) => {
+        if (signal.aborted) return;
         setSession(nextSession);
         setCatalog(nextCatalog);
       })
-      .catch((reason: unknown) => setError(message(reason)));
+      .catch((reason: unknown) => {
+        if (signal.aborted) return;
+        if (reason instanceof ApiError && reason.status === 401) {
+          location.href = `/auth/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`;
+          return;
+        }
+        setError(message(reason));
+      });
+    return () => controller.abort();
   }, []);
 
   if (error)
