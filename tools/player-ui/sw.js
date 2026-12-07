@@ -39,14 +39,9 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate" && isBroadcasterPath(url.pathname)) {
-    event.respondWith(matchPrecache("/operator-shell").then((cached) => cached || fetch(request)));
-    return;
-  }
-
   if (
     request.mode === "navigate" &&
-    (isPublicAppPath(url.pathname) || url.pathname === "/broadcaster")
+    (isPublicAppPath(url.pathname) || isBroadcasterPath(url.pathname) || url.pathname === "/broadcaster")
   ) {
     event.respondWith(
       (async () => {
@@ -57,6 +52,8 @@ self.addEventListener("fetch", (event) => {
         if (!channel || publicViewer === null) return fetch(request);
         if (url.pathname === "/broadcaster" || (url.pathname === "/" && publicViewer === "false"))
           return Response.redirect(new URL("/broadcasts/" + channel + "/broadcaster", url).href);
+        if (isBroadcasterPath(url.pathname))
+          return url.pathname === "/broadcasts/" + channel + "/broadcaster" ? shell : fetch(request);
         if (publicViewer !== "true") return fetch(request);
         if (/^\/broadcasts\/[^/]+$/.test(url.pathname) && url.pathname !== "/broadcasts/" + channel)
           return fetch(request);
@@ -68,7 +65,6 @@ self.addEventListener("fetch", (event) => {
 
   if (
     url.pathname.startsWith("/build/") ||
-    url.pathname === "/assets/early-play.js" ||
     url.pathname === "/vendor/hls.min.js"
   ) {
     event.respondWith(
