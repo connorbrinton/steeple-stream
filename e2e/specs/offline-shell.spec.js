@@ -18,7 +18,7 @@ async function waitForCachedShell(page) {
     return (await cache.keys()).map((request) => new URL(request.url).pathname);
   });
   expect(cachedPaths).toEqual(
-    expect.arrayContaining(["/operator-shell", "/build/broadcaster.js", "/build/app.css"]),
+    expect.arrayContaining(["/app-shell", "/build/app.js", "/build/app.css"]),
   );
   await expect(page.locator(".topbar")).not.toContainText("Offline controls ready");
 }
@@ -185,6 +185,10 @@ test("homepage and broadcaster shortcut load from the installed cache", async ({
   try {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Watch a meeting" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Broadcaster sign in" })).toHaveAttribute(
+      "href",
+      "/broadcaster",
+    );
     await page.getByRole("link", { name: "Broadcaster sign in" }).click();
     await expect(page).toHaveURL(/\/broadcasts\/stakecenter\/broadcaster$/);
     await expect(page.getByRole("group", { name: "Pan and tilt joystick" })).toBeVisible();

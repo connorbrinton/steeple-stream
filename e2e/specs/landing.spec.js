@@ -12,7 +12,7 @@ test("public landing page links an active broadcast", async ({ page }) => {
   );
   await expect(page.getByRole("link", { name: "Broadcaster sign in" })).toHaveAttribute(
     "href",
-    "/broadcaster",
+    "/broadcasts/stakecenter/broadcaster",
   );
   const upcoming = page.getByRole("link", {
     name: /Stake Conference — Sunday General Session/,

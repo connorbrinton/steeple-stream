@@ -1,7 +1,7 @@
 import { matchPrecache, precache } from "workbox-precaching";
 
 // Workbox handles revisions, atomic installation, and obsolete entry cleanup.
-// Do not add a global precache route: legacy admin/viewer pages still receive
+// Do not add a global precache route: legacy camera administration pages still receive
 // network HTML and must not mix it with a different cached build.
 // oxlint-disable-next-line no-underscore-dangle -- Workbox injection point is required.
 precache(self.__WB_MANIFEST);
@@ -39,14 +39,11 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate" && isBroadcasterPath(url.pathname)) {
-    event.respondWith(matchPrecache("/operator-shell").then((cached) => cached || fetch(request)));
-    return;
-  }
-
   if (
     request.mode === "navigate" &&
-    (isPublicAppPath(url.pathname) || url.pathname === "/broadcaster")
+    (isPublicAppPath(url.pathname) ||
+      isBroadcasterPath(url.pathname) ||
+      url.pathname === "/broadcaster")
   ) {
     event.respondWith(
       (async () => {
@@ -57,6 +54,10 @@ self.addEventListener("fetch", (event) => {
         if (!channel || publicViewer === null) return fetch(request);
         if (url.pathname === "/broadcaster" || (url.pathname === "/" && publicViewer === "false"))
           return Response.redirect(new URL("/broadcasts/" + channel + "/broadcaster", url).href);
+        if (isBroadcasterPath(url.pathname))
+          return url.pathname === "/broadcasts/" + channel + "/broadcaster"
+            ? shell
+            : fetch(request);
         if (publicViewer !== "true") return fetch(request);
         if (/^\/broadcasts\/[^/]+$/.test(url.pathname) && url.pathname !== "/broadcasts/" + channel)
           return fetch(request);
@@ -66,11 +67,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (
-    url.pathname.startsWith("/build/") ||
-    url.pathname === "/assets/early-play.js" ||
-    url.pathname === "/vendor/hls.min.js"
-  ) {
+  if (url.pathname.startsWith("/build/") || url.pathname === "/vendor/hls.min.js") {
     event.respondWith(
       (async () => {
         // Only routes served from a cached shell may use its cached assets.

@@ -13,8 +13,8 @@ const revision = (file: string) =>
 
 /**
  * The web application has multiple entry points, but offline support is deliberately
- * limited to the shared React shell and broadcaster controls. Legacy viewer/admin
- * modules and media are not precached.
+ * limited to the shared React shell. Legacy camera administration and media
+ * are not precached.
  */
 function shellFiles(): Set<string> {
   type Entry = {
@@ -28,7 +28,7 @@ function shellFiles(): Set<string> {
   const manifest = JSON.parse(
     readFileSync(resolve(buildDir, ".vite/manifest.json"), "utf8"),
   ) as Record<string, Entry>;
-  const roots = ["app", "broadcaster"].map((name) => {
+  const roots = ["app"].map((name) => {
     const root = Object.keys(manifest).find(
       (key) => manifest[key]?.isEntry && manifest[key]?.name === name,
     );
@@ -72,10 +72,8 @@ export default defineConfig({
       injectManifest: {
         globPatterns: ["**/*.{js,css,svg,png,webp,woff2}"],
         additionalManifestEntries: [
-          { url: "/operator-shell", revision: revision("broadcaster.html") },
           { url: "/app-shell", revision: revision("index.html") },
           { url: "/vendor/hls.min.js", revision: revision("vendor/hls.min.js") },
-          { url: "/assets/early-play.js", revision: revision("assets/early-play.js") },
         ],
         manifestTransforms: [
           async (entries) => {
@@ -83,13 +81,7 @@ export default defineConfig({
             return {
               manifest: entries.flatMap((entry) => {
                 const pathname = new URL(entry.url, "https://example.invalid").pathname;
-                if (
-                  pathname === "/operator-shell" ||
-                  pathname === "/app-shell" ||
-                  pathname === "/vendor/hls.min.js" ||
-                  pathname === "/assets/early-play.js"
-                )
-                  return [entry];
+                if (pathname === "/app-shell" || pathname === "/vendor/hls.min.js") return [entry];
                 const filename = pathname.replace(/^\/build\//, "").replace(/^\//, "");
                 // Workbox's Vite glob entries are relative to buildDir, but the Node
                 // server serves them at /build/. Keep those paths explicit.
@@ -112,7 +104,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         admin: resolve(import.meta.dirname, "entries/admin.ts"),
-        broadcaster: resolve(import.meta.dirname, "entries/broadcaster.ts"),
         app: resolve(import.meta.dirname, "../../frontend/entries/app.tsx"),
         player: resolve(import.meta.dirname, "entries/player.ts"),
       },

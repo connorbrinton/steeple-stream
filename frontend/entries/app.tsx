@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import "../../public/assets/app.css";
+import { BroadcasterPage } from "../broadcaster/BroadcasterPage.tsx";
 import { App } from "../landing/App.tsx";
 import { OccurrencePage } from "../landing/OccurrencePage.tsx";
 import { ViewerPage } from "../landing/ViewerPage.tsx";
@@ -18,6 +19,7 @@ if (!root) throw new Error("Application root element was not found");
 
 const router = createBrowserRouter([
   { path: "/", element: <App /> },
+  { path: "/broadcasts/:channelId/broadcaster", element: <BroadcasterPage /> },
   { path: "/broadcasts/:channelId", element: <ViewerPage /> },
   { path: "/broadcasts/:publicId/:localDate", element: <OccurrencePage /> },
   {

@@ -1,12 +1,12 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Steeple Stream Broadcaster</title>
-    <link rel="stylesheet" href="/build/app.css?v=__ASSET_VERSION__" />
-  </head>
-  <body>
+import { useLayoutEffect, useRef } from "react";
+import { useParams } from "react-router-dom";
+import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
+import { installEarlyPlay } from "../../public/assets/early-play.ts";
+import { installPreviewScrollFallback } from "../../public/assets/preview-scroll.ts";
+
+// This markup is owned by the broadcaster controller, not React. Recreate it
+// for each mount so StrictMode and route transitions cannot reuse mutated DOM.
+const markup = `
     <main class="shell broadcaster-shell">
       <header class="topbar">
         <div class="brand">Steeple Stream Broadcaster</div>
@@ -163,7 +163,24 @@
       <div class="unit-dialog-options" id="unit-dialog-options"></div>
       <button class="button" id="unit-dialog-cancel" type="button">Cancel</button>
     </dialog>
-    <script src="/assets/early-play.js?v=__ASSET_VERSION__"></script>
-    <script type="module" src="/build/broadcaster.js?v=__ASSET_VERSION__"></script>
-  </body>
-</html>
+`;
+
+export function BroadcasterPage() {
+  const host = useRef<HTMLDivElement>(null);
+  const { channelId } = useParams();
+  useLayoutEffect(() => {
+    const root = host.current;
+    if (!root) return;
+    root.innerHTML = markup;
+    const disposeEarlyPlay = installEarlyPlay(root);
+    const controller = mountBroadcaster(root);
+    const disposeScroll = installPreviewScrollFallback();
+    return () => {
+      controller.dispose();
+      disposeScroll?.();
+      disposeEarlyPlay?.();
+      root.replaceChildren();
+    };
+  }, [channelId]);
+  return <div ref={host} />;
+}

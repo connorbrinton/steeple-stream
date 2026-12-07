@@ -84,9 +84,18 @@ export function App() {
         <Link className="public-brand" to="/">
           Steeple Stream
         </Link>
-        <a className="button compact" href="/broadcaster">
-          Broadcaster sign in
-        </a>
+        {state ? (
+          <Link
+            className="button compact"
+            to={`/broadcasts/${encodeURIComponent(state.broadcast.channelId)}/broadcaster`}
+          >
+            Broadcaster sign in
+          </Link>
+        ) : (
+          <a className="button compact" href="/broadcaster">
+            Broadcaster sign in
+          </a>
+        )}
       </header>
       <main className="public-main">
         <div className="public-intro">
