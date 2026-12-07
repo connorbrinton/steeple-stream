@@ -26,8 +26,11 @@ function harness() {
   const controls = { querySelectorAll: () => buttons, contains: (b) => buttons.includes(b) };
   const requests = [];
   const alerts = [];
+  const intervals = new Set();
+  const cleanup = [];
   const context = vm.createContext({
     document: {
+      documentElement: { dataset: {} },
       querySelector: (id) =>
         id === "#ptz-controls"
           ? controls
@@ -42,21 +45,31 @@ function harness() {
     localStorage: { getItem: () => null, setItem() {} },
     navigator: {},
     window: { addEventListener() {} },
-    AbortSignal: { timeout: () => undefined },
+    AbortController,
+    AbortSignal,
     console,
-    setInterval() {},
+    setInterval(callback) {
+      intervals.add(callback);
+      return callback;
+    },
+    clearInterval: (callback) => intervals.delete(callback),
     setTimeout,
     clearTimeout,
   });
   // Manual controls and framing are exercised separately; stub their installers here.
-  context.installManualCamera = () => {};
-  context.installFrameShot = () => {};
-  vm.runInContext(source.replace(/^import .*(manual-camera|frame-shot).*;\n/gm, ""), context);
-  // The unit test bypasses real session establishment and supplies a valid CSRF token.
-  vm.runInContext('csrfToken = "test"', context);
+  context.installManualCamera = () => () => cleanup.push("manual");
+  context.installFrameShot = () => () => cleanup.push("frame");
+  const script = source
+    .replace(/^import .*(manual-camera|frame-shot).*;\n/gm, "")
+    .replace("export function mountBroadcaster", "function mountBroadcaster")
+    .replace('let csrfToken = "";', 'let csrfToken = "test";')
+    .replace("async function refresh() {", "async function originalRefresh() {");
+  vm.runInContext(script, context);
   context.refresh = async () => {};
+  const controller = vm.runInContext("mountBroadcaster()", context);
+  context.recallPreset = controller.recallPreset;
   const resolve = (index) => requests[index].resolve({ ok: true, json: async () => ({}) });
-  return { context, buttons, requests, resolve, alerts };
+  return { context, buttons, requests, resolve, alerts, controller, intervals, cleanup };
 }
 
 test("pending feedback ends at command response, without waiting for state refresh", async () => {
@@ -106,4 +119,18 @@ test("failed requests clear pending feedback and keep the existing alert behavio
   await request;
   assert.equal(h.buttons[0].classes.size, 0);
   assert.deepEqual(h.alerts, ["Camera unavailable"]);
+});
+
+test("disposing the broadcaster clears polling and ignores a late preset response", async () => {
+  const h = harness();
+  assert.equal(h.intervals.size, 3);
+  const pending = h.context.recallPreset(h.buttons[0], "pulpit");
+  h.controller.dispose();
+  h.controller.dispose();
+  assert.equal(h.intervals.size, 0);
+  assert.deepEqual(h.cleanup, ["manual", "frame"]);
+  h.resolve(0);
+  await pending;
+  assert.ok(!h.buttons[0].classes.has("preset-recent"));
+  assert.deepEqual(h.alerts, []);
 });
