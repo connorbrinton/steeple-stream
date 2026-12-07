@@ -120,8 +120,10 @@ export function mountCameraAdmin(root: ParentNode = document) {
   const reportError = (error: unknown) => {
     if (!signal.aborted) console.error(error);
   };
-  const request = (url: string, options: RequestInit = {}) =>
-    fetch(url, { ...options, signal });
+  const request = (url: string, options: RequestInit = {}) => {
+    signal.throwIfAborted();
+    return fetch(url, { ...options, signal });
+  };
   const requestJson = async (url: string) => {
     const response = await request(url);
     if (!response.ok) throw new Error(`Request failed: ${response.status}`);
@@ -166,70 +168,86 @@ export function mountCameraAdmin(root: ParentNode = document) {
   let csrfToken = "";
   let role = "";
 
-  probeButton.addEventListener("click", async () => {
-    probeButton.disabled = true;
-    probeStatus.textContent = "Checking camera…";
-    probeOutput.hidden = true;
-    try {
-      const response = await request("/api/admin/camera/probe", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-steeple-csrf": csrfToken },
-        body: "{}",
-      });
-      const report = await response.json();
-      if (signal.aborted) return;
-      if (!response.ok) throw new Error(report.error || response.statusText);
-      probeStatus.textContent =
-        report.status === "reachable" ? "VISCA camera responded." : "VISCA did not respond.";
-      probeOutput.textContent = [
-        `Camera: ${report.host}`,
-        `Transport: ${report.protocol || "Not detected"}${report.port ? ` (UDP ${report.port})` : ""}`,
-        `VISCA version response: ${report.version || "Not available"}`,
-        `Position: ${formatCameraPosition(report.position)}`,
-        `Repeated position: ${formatCameraPosition(report.repeatedPosition)}`,
-        `Response time: ${report.responseMs === null ? "Not available" : `${Math.round(report.responseMs)} ms`}`,
-        "Motion Sync: Unknown (requires camera-specific verification)",
-        report.note,
-      ].join("\n");
-      probeOutput.hidden = false;
-    } catch (error) {
-      probeStatus.textContent = `Probe failed: ${error instanceof Error ? error.message : String(error)}`;
-    } finally {
-      probeButton.disabled = false;
-    }
-  }, { signal });
+  probeButton.addEventListener(
+    "click",
+    async () => {
+      if (!csrfToken || signal.aborted) return;
+      probeButton.disabled = true;
+      probeStatus.textContent = "Checking camera…";
+      probeOutput.hidden = true;
+      try {
+        const response = await request("/api/admin/camera/probe", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-steeple-csrf": csrfToken },
+          body: "{}",
+        });
+        const report = await response.json();
+        if (signal.aborted) return;
+        if (!response.ok) throw new Error(report.error || response.statusText);
+        probeStatus.textContent =
+          report.status === "reachable" ? "VISCA camera responded." : "VISCA did not respond.";
+        probeOutput.textContent = [
+          `Camera: ${report.host}`,
+          `Transport: ${report.protocol || "Not detected"}${report.port ? ` (UDP ${report.port})` : ""}`,
+          `VISCA version response: ${report.version || "Not available"}`,
+          `Position: ${formatCameraPosition(report.position)}`,
+          `Repeated position: ${formatCameraPosition(report.repeatedPosition)}`,
+          `Response time: ${report.responseMs === null ? "Not available" : `${Math.round(report.responseMs)} ms`}`,
+          "Motion Sync: Unknown (requires camera-specific verification)",
+          report.note,
+        ].join("\n");
+        probeOutput.hidden = false;
+      } catch (error) {
+        if (signal.aborted) return;
+        probeStatus.textContent = `Probe failed: ${error instanceof Error ? error.message : String(error)}`;
+      } finally {
+        if (!signal.aborted) probeButton.disabled = false;
+      }
+    },
+    { signal },
+  );
 
-  captureAllButton.addEventListener("click", async () => {
-    if (
-      !confirm(
-        "The camera will MOVE through ALL configured presets. Only run this when nobody needs the camera for a service. Continue?",
+  captureAllButton.addEventListener(
+    "click",
+    async () => {
+      if (
+        !confirm(
+          "The camera will MOVE through ALL configured presets. Only run this when nobody needs the camera for a service. Continue?",
+        )
       )
-    )
-      return;
-    captureAllButton.disabled = true;
-    try {
-      const result = await post("/api/admin/camera/capture-all", {});
-      renderCaptureBatch(result);
-    } catch (error) {
-      captureAllProgress.textContent =
-        "Unable to start: " + (error instanceof Error ? error.message : String(error));
-    } finally {
-      await refreshCaptureBatch().catch(reportError);
-    }
-  }, { signal });
+        return;
+      captureAllButton.disabled = true;
+      try {
+        const result = await post("/api/admin/camera/capture-all", {});
+        renderCaptureBatch(result);
+      } catch (error) {
+        if (signal.aborted) return;
+        captureAllProgress.textContent =
+          "Unable to start: " + (error instanceof Error ? error.message : String(error));
+      } finally {
+        if (!signal.aborted) await refreshCaptureBatch().catch(reportError);
+      }
+    },
+    { signal },
+  );
 
-  cancelCaptureAllButton.addEventListener("click", async () => {
-    cancelCaptureAllButton.disabled = true;
-    try {
-      const result = await post("/api/admin/camera/capture-all/cancel", {});
-      renderCaptureBatch(result);
-    } catch (error) {
-      captureAllProgress.textContent =
-        "Unable to cancel: " + (error instanceof Error ? error.message : String(error));
-    } finally {
-      await refreshCaptureBatch().catch(reportError);
-    }
-  }, { signal });
+  cancelCaptureAllButton.addEventListener(
+    "click",
+    async () => {
+      cancelCaptureAllButton.disabled = true;
+      try {
+        const result = await post("/api/admin/camera/capture-all/cancel", {});
+        renderCaptureBatch(result);
+      } catch (error) {
+        if (signal.aborted) return;
+        captureAllProgress.textContent =
+          "Unable to cancel: " + (error instanceof Error ? error.message : String(error));
+      } finally {
+        if (!signal.aborted) await refreshCaptureBatch().catch(reportError);
+      }
+    },
+    { signal },
+  );
 
   async function refreshCaptureBatch() {
     const response = await request("/api/admin/camera/capture-all");
@@ -267,23 +285,28 @@ export function mountCameraAdmin(root: ParentNode = document) {
     }
   }
 
-  capturePresetButton.addEventListener("click", async () => {
-    const presetId = capturePresetSelect.value;
-    if (!presetId) return;
-    capturePresetButton.disabled = true;
-    capturePresetStatus.textContent = "Reading the current camera position…";
-    try {
-      const result = await post("/api/ptz/capture", { presetId });
-      if (signal.aborted) return;
-      capturePresetStatus.textContent =
-        "Saved " + result.preset.name + ": " + formatCameraPosition(result.preset.position);
-    } catch (error) {
-      capturePresetStatus.textContent =
-        "Capture failed: " + (error instanceof Error ? error.message : String(error));
-    } finally {
-      capturePresetButton.disabled = false;
-    }
-  }, { signal });
+  capturePresetButton.addEventListener(
+    "click",
+    async () => {
+      const presetId = capturePresetSelect.value;
+      if (!presetId) return;
+      capturePresetButton.disabled = true;
+      capturePresetStatus.textContent = "Reading the current camera position…";
+      try {
+        const result = await post("/api/ptz/capture", { presetId });
+        if (signal.aborted) return;
+        capturePresetStatus.textContent =
+          "Saved " + result.preset.name + ": " + formatCameraPosition(result.preset.position);
+      } catch (error) {
+        if (signal.aborted) return;
+        capturePresetStatus.textContent =
+          "Capture failed: " + (error instanceof Error ? error.message : String(error));
+      } finally {
+        if (!signal.aborted) capturePresetButton.disabled = false;
+      }
+    },
+    { signal },
+  );
 
   function renderPresetCapture(presets) {
     const signature = JSON.stringify(presets);
@@ -309,35 +332,60 @@ export function mountCameraAdmin(root: ParentNode = document) {
   root
     .querySelector("#cancel-manual-source-x")!
     .addEventListener("click", () => closeManualSourceModal(), { signal });
-  sourceModal.addEventListener("click", (event) => {
-    if (event.target === sourceModal) closeManualSourceModal();
-  }, { signal });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !sourceModal.hidden) closeManualSourceModal();
-  }, { signal });
+  sourceModal.addEventListener(
+    "click",
+    (event) => {
+      if (event.target === sourceModal) closeManualSourceModal();
+    },
+    { signal },
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && !sourceModal.hidden) closeManualSourceModal();
+    },
+    { signal },
+  );
   sourceType.addEventListener("change", () => updateSourceFieldVisibility(sourceType.value), { signal });
-  sourceForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const state = await post("/api/sources/manual", readSourceForm());
-    if (signal.aborted) return;
-    closeManualSourceModal({ reset: true });
-    renderState(state);
-    await loadSources();
-  }, { signal });
-  obsForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const result = await post("/api/obs-credentials", {
-      unitName: root.querySelector("#obs-unit-name")!.value,
-      port: Number(root.querySelector("#obs-port")!.value),
-    });
-    if (signal.aborted) return;
-    root.querySelector("#obs-new-password")!.textContent =
-      `Password for ${result.unitName}: ${result.password}. This password is shown once.`;
-    await loadObsCredentials();
-  }, { signal });
+  sourceForm.addEventListener(
+    "submit",
+    async (event) => {
+      event.preventDefault();
+      try {
+        const state = await post("/api/sources/manual", readSourceForm());
+        if (signal.aborted) return;
+        closeManualSourceModal({ reset: true });
+        renderState(state);
+        await loadSources();
+      } catch (error) {
+        reportError(error);
+      }
+    },
+    { signal },
+  );
+  obsForm.addEventListener(
+    "submit",
+    async (event) => {
+      event.preventDefault();
+      try {
+        const result = await post("/api/obs-credentials", {
+          unitName: root.querySelector("#obs-unit-name")!.value,
+          port: Number(root.querySelector("#obs-port")!.value),
+        });
+        if (signal.aborted) return;
+        root.querySelector("#obs-new-password")!.textContent =
+          `Password for ${result.unitName}: ${result.password}. This password is shown once.`;
+        await loadObsCredentials();
+      } catch (error) {
+        reportError(error);
+      }
+    },
+    { signal },
+  );
 
   async function post(url, body = {}, method: "POST" | "PUT" = "POST") {
-    if (!csrfToken || signal.aborted) throw new Error("Administrator session is unavailable");
+    if (role !== "administrator" || !csrfToken || signal.aborted)
+      throw new Error("Administrator session is unavailable");
     const response = await request(url, {
       method,
       headers: { "content-type": "application/json", "x-steeple-csrf": csrfToken },
@@ -351,6 +399,7 @@ export function mountCameraAdmin(root: ParentNode = document) {
     const payload = await response.json().catch(() => null);
     if (signal.aborted) throw new Error("Camera administration is unmounted");
     if (method === "POST") await refresh();
+    signal.throwIfAborted();
     return payload;
   }
 
@@ -438,6 +487,7 @@ export function mountCameraAdmin(root: ParentNode = document) {
   async function loadObsCredentials() {
     const response = await request("/api/obs-credentials");
     if (response.status === 404) return;
+    if (!response.ok) throw new Error("Could not load OBS credentials");
     const payload = await response.json();
     if (signal.aborted) return;
     const list = root.querySelector("#obs-credentials")!;
@@ -733,13 +783,14 @@ export function mountCameraAdmin(root: ParentNode = document) {
     if (!response.ok) throw new Error(`Session request failed: ${response.status}`);
     const principal = await response.json();
     if (signal.aborted) return;
-    role = principal.role;
-    csrfToken = principal.csrfToken;
     if (principal.role !== "administrator") {
       location.href = `/broadcasts/${location.pathname.split("/")[2] || "stakecenter"}/broadcaster`;
       return;
     }
+    role = principal.role;
+    csrfToken = principal.csrfToken;
     await loadSources();
+    if (signal.aborted) return;
     await refresh();
     await refreshCaptureBatch();
     if (signal.aborted) return;
@@ -747,15 +798,19 @@ export function mountCameraAdmin(root: ParentNode = document) {
     const events = new EventSource("/api/events");
     eventStream = events;
     events.addEventListener("state", (event) => renderState(JSON.parse(event.data)), { signal });
-    events.addEventListener("health", (event) => {
-      const healthState = JSON.parse(event.data);
-      latestHealth = healthState;
-      renderHealth(healthState);
-      if (latestState && previewStreamKey(healthState.ingest) !== latestPreviewSignature) {
-        renderPreview(latestState);
-      }
-      renderSourceCatalog();
-    }, { signal });
+    events.addEventListener(
+      "health",
+      (event) => {
+        const healthState = JSON.parse(event.data);
+        latestHealth = healthState;
+        renderHealth(healthState);
+        if (latestState && previewStreamKey(healthState.ingest) !== latestPreviewSignature) {
+          renderPreview(latestState);
+        }
+        renderSourceCatalog();
+      },
+      { signal },
+    );
     repeat(() => loadSources({ silent: true }).catch(reportError), 7000);
     repeat(() => refresh().catch(reportError), 30000);
   }
@@ -770,5 +825,6 @@ export function mountCameraAdmin(root: ParentNode = document) {
     clearTimeout(focusTimer);
     window.SteeplePlayer?.destroy(adminPreview);
     root.querySelector("#obs-new-password")!.textContent = "";
+    sourceModal.hidden = true;
   };
 }
