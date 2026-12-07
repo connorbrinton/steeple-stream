@@ -205,10 +205,7 @@ await waitFor(async () => {
 server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1:4173");
   try {
-    if (
-      url.pathname === "/app-shell" ||
-      url.pathname === "/broadcasts/stakecenter/broadcaster"
-    ) {
+    if (url.pathname === "/app-shell" || url.pathname === "/broadcasts/stakecenter/broadcaster") {
       res.setHeader(
         "content-security-policy",
         "default-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; style-src 'self'; script-src 'self'",
