@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { useParams } from "react-router-dom";
 import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
 import { installEarlyPlay } from "../../public/assets/early-play.ts";
 import { installPreviewScrollFallback } from "../../public/assets/preview-scroll.ts";
@@ -166,6 +167,7 @@ const markup = `
 
 export function BroadcasterPage() {
   const host = useRef<HTMLDivElement>(null);
+  const { channelId } = useParams();
   useLayoutEffect(() => {
     const root = host.current;
     if (!root) return;
@@ -179,6 +181,6 @@ export function BroadcasterPage() {
       disposeEarlyPlay?.();
       root.replaceChildren();
     };
-  }, []);
+  }, [channelId]);
   return <div ref={host} />;
 }
