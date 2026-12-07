@@ -18,7 +18,7 @@ async function waitForCachedShell(page) {
     return (await cache.keys()).map((request) => new URL(request.url).pathname);
   });
   expect(cachedPaths).toEqual(
-    expect.arrayContaining(["/operator-shell", "/build/broadcaster.js", "/build/app.css"]),
+    expect.arrayContaining(["/app-shell", "/build/app.js", "/build/app.css"]),
   );
   await expect(page.locator(".topbar")).not.toContainText("Offline controls ready");
 }
