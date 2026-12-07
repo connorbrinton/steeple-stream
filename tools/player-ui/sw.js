@@ -1,8 +1,7 @@
 import { matchPrecache, precache } from "workbox-precaching";
 
 // Workbox handles revisions, atomic installation, and obsolete entry cleanup.
-// Do not add a global precache route: legacy camera administration pages still receive
-// network HTML and must not mix it with a different cached build.
+// Route only known application pages to the shared shell; API and media remain network-only.
 // oxlint-disable-next-line no-underscore-dangle -- Workbox injection point is required.
 precache(self.__WB_MANIFEST);
 
