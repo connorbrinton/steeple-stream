@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 import { getJson, sendJson } from "../shared/api.ts";
 
 type UnitType = "ward" | "branch" | "stake" | "other";
@@ -93,16 +93,18 @@ export function AdminApp() {
             <NavItem to="/admin" end>
               Overview
             </NavItem>
-            <a href={`/broadcasts/${encodeURIComponent(catalog.channelId)}/admin`}>
+            <Link to={`/broadcasts/${encodeURIComponent(catalog.channelId)}/admin`}>
               Video &amp; cameras
-            </a>
+            </Link>
             <NavItem to="/admin/units">Units</NavItem>
             <NavItem to="/admin/schedules">Schedules</NavItem>
             <NavItem to="/admin/people">People &amp; access</NavItem>
           </nav>
           <div className="admin-account">
             <span>{session.email}</span>
-            <a href="/broadcaster">Broadcaster view</a>
+            <Link to={`/broadcasts/${encodeURIComponent(catalog.channelId)}/broadcaster`}>
+              Broadcaster view
+            </Link>
           </div>
         </aside>
         <main className="admin-content">
@@ -135,12 +137,11 @@ export function Overview() {
       <section className="admin-panel">
         <h2>Broadcast controls</h2>
         <p>
-          Camera, source, and live broadcast controls remain in the existing control room while
-          administration moves here.
+          Configure camera control, video sources, and preview playback in the control room.
         </p>
-        <a className="button primary" href={`/broadcasts/${encodeURIComponent(channelId)}/admin`}>
+        <Link className="button primary" to={`/broadcasts/${encodeURIComponent(channelId)}/admin`}>
           Open video &amp; cameras
-        </a>
+        </Link>
       </section>
     </Page>
   );
