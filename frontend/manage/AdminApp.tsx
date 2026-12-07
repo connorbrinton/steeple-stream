@@ -62,7 +62,10 @@ export function AdminApp() {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    Promise.all([getJson<Session>("/api/session", signal), getJson<Catalog>("/api/admin/catalog", signal)])
+    Promise.all([
+      getJson<Session>("/api/session", signal),
+      getJson<Catalog>("/api/admin/catalog", signal),
+    ])
       .then(([nextSession, nextCatalog]) => {
         if (signal.aborted) return;
         setSession(nextSession);
@@ -147,9 +150,7 @@ export function Overview() {
       </div>
       <section className="admin-panel">
         <h2>Broadcast controls</h2>
-        <p>
-          Configure camera control, video sources, and preview playback in the control room.
-        </p>
+        <p>Configure camera control, video sources, and preview playback in the control room.</p>
         <Link className="button primary" to={`/broadcasts/${encodeURIComponent(channelId)}/admin`}>
           Open video &amp; cameras
         </Link>
