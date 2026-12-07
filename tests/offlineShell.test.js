@@ -105,7 +105,13 @@ test("shared shell assets are cached for all application routes", async () => {
 test("administrator routes share the cached shell even on private appliances", async () => {
   for (const publicViewer of [true, false]) {
     const browser = worker(publicViewer);
-    for (const path of ["/admin", "/admin/units", "/admin/schedules", "/admin/people", "/broadcasts/chapel/admin"]) {
+    for (const path of [
+      "/admin",
+      "/admin/units",
+      "/admin/schedules",
+      "/admin/people",
+      "/broadcasts/chapel/admin",
+    ]) {
       assert.equal(await (await browser.request(path)).text(), "app");
     }
     assert.equal(await (await browser.request("/broadcasts/unknown/admin")).text(), "network");
