@@ -176,7 +176,7 @@ export function BroadcasterPage() {
     return () => {
       controller.dispose();
       disposeScroll?.();
-      disposeEarlyPlay();
+      disposeEarlyPlay?.();
       root.replaceChildren();
     };
   }, []);
