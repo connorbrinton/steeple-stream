@@ -1,3 +1,4 @@
+import { connection } from "./connection.js";
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 
@@ -178,6 +179,8 @@ export function mountBroadcaster(root: ParentNode = document) {
   let csrfToken = "";
   let sessionReady = false;
   let sessionPending = false;
+  let connectionGeneration = 0;
+  let refreshing = false;
   let signInPending = false;
   let previewRequested = false;
   let previewPlaying = false;
@@ -278,6 +281,10 @@ export function mountBroadcaster(root: ParentNode = document) {
   }
 
   async function refresh() {
+    if (refreshing || signal.aborted) return;
+    refreshing = true;
+    const generation = connectionGeneration;
+    try {
     const response = await fetch("/api/state", {
       cache: "no-store",
       redirect: "manual",
@@ -286,7 +293,7 @@ export function mountBroadcaster(root: ParentNode = document) {
     if (redirectIfSignedOut(response)) return;
     if (!response.ok) throw new Error(`Could not refresh camera state: ${response.status}`);
     const state = await response.json();
-    if (signal.aborted) return;
+    if (signal.aborted || generation !== connectionGeneration) return;
     renderState(state);
 
     // A slow health/preview endpoint must not delay camera controls.
@@ -301,6 +308,9 @@ export function mountBroadcaster(root: ParentNode = document) {
         if (previewRequested && window.SteeplePlayer && latestState) renderPreview(latestState);
       })
       .catch(console.error);
+    } finally {
+      refreshing = false;
+    }
   }
 
   function renderState(state) {
@@ -646,6 +656,7 @@ export function mountBroadcaster(root: ParentNode = document) {
   async function connect() {
     if (signal.aborted || sessionPending || signInPending) return;
     sessionPending = true;
+    const generation = connectionGeneration;
     try {
       const response = await fetch("/api/session", {
         cache: "no-store",
@@ -655,13 +666,16 @@ export function mountBroadcaster(root: ParentNode = document) {
       if (redirectIfSignedOut(response)) return;
       if (!response.ok) throw new Error(`Session request failed: ${response.status}`);
       const principal = await response.json();
-      if (signal.aborted) return;
+      if (signal.aborted || generation !== connectionGeneration) return;
       csrfToken = principal.csrfToken;
-      if (sessionReady) return;
+      const recovering = !sessionReady;
       sessionReady = true;
       document.documentElement.dataset.controlSessionReady = "true";
-      void refresh().catch(console.error);
-      void refreshRtmps(true);
+      if (recovering) {
+        void refresh().catch(console.error);
+        void refreshRtmps(true);
+      }
+      if (eventStream) return;
 
       const events = new EventSource("/api/events");
       eventStream = events;
@@ -717,13 +731,25 @@ export function mountBroadcaster(root: ParentNode = document) {
         { signal },
       );
     } catch (error) {
-      if (signal.aborted) return;
-      statusLabel.textContent = "Disconnected · retrying";
-      broadcasterStatus.hidden = false;
+      if (signal.aborted || generation !== connectionGeneration) return;
+      markDisconnected();
       console.warn("Camera control not yet reachable", error);
     } finally {
       sessionPending = false;
+      if (generation !== connectionGeneration && connection.getStatus() === "reachable")
+        void connect();
     }
+  }
+
+  function markDisconnected() {
+    connectionGeneration++;
+    csrfToken = "";
+    sessionReady = false;
+    delete document.documentElement.dataset.controlSessionReady;
+    statusLabel.textContent = "Disconnected · retrying";
+    broadcasterStatus.hidden = false;
+    currentPresetId = null;
+    renderCurrentPreset();
   }
 
   const diagnosticsDialog = root.querySelector<HTMLDialogElement>("#diagnostics-dialog")!;
@@ -928,8 +954,11 @@ export function mountBroadcaster(root: ParentNode = document) {
   const disposeManual = installManualCamera(() => csrfToken);
   const disposeFrame = installFrameShot(adminPreview, () => csrfToken);
   void registerOfflineShell();
+  const unsubscribeConnection = connection.subscribe((status) => {
+    if (status === "unreachable") markDisconnected();
+    if (status === "reachable") void connect();
+  });
   void connect();
-  window.addEventListener("online", () => void connect(), { signal });
   window.addEventListener("focus", () => void connect(), { signal });
   repeat(() => {
     if (!sessionReady) void connect();
@@ -946,6 +975,7 @@ export function mountBroadcaster(root: ParentNode = document) {
     dispose() {
       if (signal.aborted) return;
       signalController.abort();
+      unsubscribeConnection();
       eventStream?.close();
       for (const timer of intervals) clearInterval(timer);
       clearTimeout(previewInfoTimer);
