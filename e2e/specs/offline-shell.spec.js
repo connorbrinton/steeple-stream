@@ -216,3 +216,31 @@ test("administrator routes load offline without exposing private data", async ({
     await context.setOffline(false);
   }
 });
+
+test("broadcaster revalidates its session after an outage without reloading", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright WebKit offline emulation is unreliable");
+  await waitForCachedShell(page);
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-control-session-ready", "true");
+  await page.evaluate(() => {
+    window.recoveryMarker = true;
+  });
+  await context.setOffline(true);
+  try {
+    await expect(page.locator("#status-label")).toContainText("Disconnected", {
+      timeout: 20000,
+    });
+    await expect(html).not.toHaveAttribute("data-control-session-ready", "true");
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect(html).toHaveAttribute("data-control-session-ready", "true", {
+    timeout: 20000,
+  });
+  await expect(page.locator("#status-label")).not.toContainText("Disconnected");
+  expect(await page.evaluate(() => window.recoveryMarker)).toBe(true);
+});
