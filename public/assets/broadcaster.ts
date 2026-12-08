@@ -714,6 +714,7 @@ export function mountBroadcaster(root: ParentNode = document) {
           renderCurrentPreset();
           void connection.check();
           if (events.readyState === EventSource.CLOSED) void connect();
+          else if (sessionReady) void connect();
         },
         { signal },
       );
@@ -747,13 +748,18 @@ export function mountBroadcaster(root: ParentNode = document) {
       console.warn("Camera control not yet reachable", error);
     } finally {
       sessionPending = false;
-      if (generation !== connectionGeneration && connection.getStatus() === "reachable" && !signal.aborted)
+      if (
+        generation !== connectionGeneration &&
+        connection.getStatus() === "reachable" &&
+        !signal.aborted
+      )
         void connect();
     }
   }
 
   function markDisconnected(invalidate = true) {
     if (invalidate) connectionGeneration++;
+    if (sessionReady) window.dispatchEvent(new Event("camera-connection-lost"));
     csrfToken = "";
     sessionReady = false;
     delete document.documentElement.dataset.controlSessionReady;
