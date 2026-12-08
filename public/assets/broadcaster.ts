@@ -285,31 +285,33 @@ export function mountBroadcaster(root: ParentNode = document) {
     refreshing = true;
     const generation = connectionGeneration;
     try {
-    const response = await fetch("/api/state", {
-      cache: "no-store",
-      redirect: "manual",
-      signal: requestSignal(6000),
-    });
-    if (redirectIfSignedOut(response)) return;
-    if (!response.ok) throw new Error(`Could not refresh camera state: ${response.status}`);
-    const state = await response.json();
-    if (signal.aborted || generation !== connectionGeneration) return;
-    renderState(state);
+      const response = await fetch("/api/state", {
+        cache: "no-store",
+        redirect: "manual",
+        signal: requestSignal(6000),
+      });
+      if (generation !== connectionGeneration || redirectIfSignedOut(response)) return;
+      if (!response.ok) throw new Error(`Could not refresh camera state: ${response.status}`);
+      const state = await response.json();
+      if (signal.aborted || generation !== connectionGeneration) return;
+      renderState(state);
 
-    // A slow health/preview endpoint must not delay camera controls.
-    void fetch("/api/health", { cache: "no-store", signal: requestSignal(6000) })
-      .then((result) => {
-        if (!result.ok) throw new Error(`Health request failed: ${result.status}`);
-        return result.json();
-      })
-      .then((healthState) => {
-        if (signal.aborted) return;
-        latestHealth = healthState;
-        if (previewRequested && window.SteeplePlayer && latestState) renderPreview(latestState);
-      })
-      .catch(console.error);
+      // A slow health/preview endpoint must not delay camera controls.
+      void fetch("/api/health", { cache: "no-store", signal: requestSignal(6000) })
+        .then((result) => {
+          if (!result.ok) throw new Error(`Health request failed: ${result.status}`);
+          return result.json();
+        })
+        .then((healthState) => {
+          if (signal.aborted || generation !== connectionGeneration) return;
+          latestHealth = healthState;
+          if (previewRequested && window.SteeplePlayer && latestState) renderPreview(latestState);
+        })
+        .catch(console.error);
     } finally {
       refreshing = false;
+      if (generation !== connectionGeneration && sessionReady && !signal.aborted)
+        void refresh().catch(console.error);
     }
   }
 
@@ -663,7 +665,7 @@ export function mountBroadcaster(root: ParentNode = document) {
         redirect: "manual",
         signal: requestSignal(6000),
       });
-      if (redirectIfSignedOut(response)) return;
+      if (generation !== connectionGeneration || redirectIfSignedOut(response)) return;
       if (!response.ok) throw new Error(`Session request failed: ${response.status}`);
       const principal = await response.json();
       if (signal.aborted || generation !== connectionGeneration) return;
@@ -675,7 +677,8 @@ export function mountBroadcaster(root: ParentNode = document) {
         void refresh().catch(console.error);
         void refreshRtmps(true);
       }
-      if (eventStream) return;
+      if (eventStream && eventStream.readyState !== EventSource.CLOSED) return;
+      eventStream?.close();
 
       const events = new EventSource("/api/events");
       eventStream = events;
@@ -709,14 +712,22 @@ export function mountBroadcaster(root: ParentNode = document) {
         () => {
           currentPresetId = null;
           renderCurrentPreset();
-          void connect();
+          void connection.check();
+          if (events.readyState === EventSource.CLOSED) void connect();
         },
         { signal },
       );
-      events.addEventListener("state", (event) => renderState(JSON.parse(event.data)), { signal });
+      events.addEventListener(
+        "state",
+        (event) => {
+          if (sessionReady) renderState(JSON.parse(event.data));
+        },
+        { signal },
+      );
       events.addEventListener(
         "health",
         (event) => {
+          if (!sessionReady) return;
           const healthState = JSON.parse(event.data);
           latestHealth = healthState;
           if (
@@ -732,17 +743,17 @@ export function mountBroadcaster(root: ParentNode = document) {
       );
     } catch (error) {
       if (signal.aborted || generation !== connectionGeneration) return;
-      markDisconnected();
+      markDisconnected(false);
       console.warn("Camera control not yet reachable", error);
     } finally {
       sessionPending = false;
-      if (generation !== connectionGeneration && connection.getStatus() === "reachable")
+      if (generation !== connectionGeneration && connection.getStatus() === "reachable" && !signal.aborted)
         void connect();
     }
   }
 
-  function markDisconnected() {
-    connectionGeneration++;
+  function markDisconnected(invalidate = true) {
+    if (invalidate) connectionGeneration++;
     csrfToken = "";
     sessionReady = false;
     delete document.documentElement.dataset.controlSessionReady;
