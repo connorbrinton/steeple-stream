@@ -1,4 +1,10 @@
-import { cacheDiagnostics, checkForApplicationUpdate, clientCommit, shortCommit, workerCommit } from "./application-updates.js";
+import {
+  cacheDiagnostics,
+  checkForApplicationUpdate,
+  clientCommit,
+  shortCommit,
+  workerCommit,
+} from "./application-updates.js";
 import { connection } from "./connection.js";
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
@@ -597,7 +603,6 @@ export function mountBroadcaster(root: ParentNode = document) {
   if (window.SteepleEarlyPlay?.requested) requestPreview();
 
   /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
-
   async function connect() {
     if (signal.aborted || sessionPending || signInPending) return;
     sessionPending = true;
