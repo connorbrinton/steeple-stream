@@ -289,7 +289,9 @@ test("shared connection status survives navigation and reports outages", async (
   expect(await page.evaluate(() => window.statusNavigationMarker)).toBe(true);
 });
 
-test("an update can be applied from the homepage without visiting broadcaster", async ({ page }) => {
+test("an update can be applied from the homepage without visiting broadcaster", async ({
+  page,
+}) => {
   await page.clock.install();
   await page.addInitScript(() => {
     const update = ServiceWorkerRegistration.prototype.update;
