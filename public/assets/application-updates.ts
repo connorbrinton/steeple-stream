@@ -120,10 +120,13 @@ export function startApplicationUpdates() {
       connection.subscribe((status) => {
         if (status === "reachable") checkForApplicationUpdate();
       });
-      setInterval(() => {
-        if (!document.hidden && connection.getStatus() !== "unreachable")
-          checkForApplicationUpdate();
-      }, 5 * 60 * 1000);
+      setInterval(
+        () => {
+          if (!document.hidden && connection.getStatus() !== "unreachable")
+            checkForApplicationUpdate();
+        },
+        5 * 60 * 1000,
+      );
       void readActiveRevision();
       checkForApplicationUpdate();
     })
