@@ -59,6 +59,7 @@ export const shortCommit = (revision: string) =>
 
 let updateAvailable = false;
 let registration: ServiceWorkerRegistration | undefined;
+let started = false;
 let checking: Promise<void> | undefined;
 let controllerCheck = 0;
 const listeners = new Set<() => void>();
@@ -96,7 +97,8 @@ export function checkForApplicationUpdate() {
 }
 
 export function startApplicationUpdates() {
-  if (!("serviceWorker" in navigator)) return;
+  if (started || !("serviceWorker" in navigator)) return;
+  started = true;
   const workers = navigator.serviceWorker;
   workers.addEventListener("controllerchange", () => void readActiveRevision());
   void workers
@@ -119,7 +121,8 @@ export function startApplicationUpdates() {
         if (status === "reachable") checkForApplicationUpdate();
       });
       setInterval(() => {
-        if (!document.hidden && connection.getStatus() !== "unreachable") checkForApplicationUpdate();
+        if (!document.hidden && connection.getStatus() !== "unreachable")
+          checkForApplicationUpdate();
       }, 5 * 60 * 1000);
       void readActiveRevision();
       checkForApplicationUpdate();
