@@ -61,6 +61,7 @@ let updateAvailable = false;
 let registration: ServiceWorkerRegistration | undefined;
 let started = false;
 let checking: Promise<void> | undefined;
+let checkQueued = false;
 let controllerCheck = 0;
 const listeners = new Set<() => void>();
 
@@ -85,7 +86,11 @@ async function readActiveRevision() {
 }
 
 export function checkForApplicationUpdate() {
-  if (!registration || checking) return;
+  if (!registration) return;
+  if (checking) {
+    checkQueued = true;
+    return;
+  }
   checking = registration
     .update()
     .then(() => undefined)
@@ -93,6 +98,10 @@ export function checkForApplicationUpdate() {
     .finally(() => {
       checking = undefined;
       void readActiveRevision();
+      if (checkQueued) {
+        checkQueued = false;
+        checkForApplicationUpdate();
+      }
     });
 }
 
