@@ -30,7 +30,7 @@ body {
 }
 
 .public-shell {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--application-status-height, 0px));
 }
 
 .public-header {
@@ -206,7 +206,7 @@ body {
 .admin-sidebar {
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: calc(100vh - var(--application-status-height, 0px));
   padding: 24px 16px;
   border-right: 1px solid var(--line);
   background: var(--panel);
@@ -1406,7 +1406,7 @@ video {
 
 .broadcaster-layout {
   --preview-inset: 20px;
-  --preview-height: min(56.25cqw, max(0px, calc(90svh - 56px - var(--preview-inset) - 16px)));
+  --preview-height: min(56.25cqw, max(0px, calc(90svh - 56px - var(--application-status-height, 0px) - var(--preview-inset) - 16px)));
   --preview-sticky-height: 25svh;
   --preview-min-height: min(var(--preview-height), var(--preview-sticky-height));
   display: block;
