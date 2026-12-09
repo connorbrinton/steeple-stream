@@ -1526,10 +1526,9 @@ video {
     top: 0;
     animation: shrink-camera-preview linear both;
     animation-timeline: scroll(root);
-    animation-range: calc(56px + var(--preview-inset))
-      calc(
-        56px + var(--preview-inset) + max(1px, var(--preview-height) - var(--preview-min-height))
-      );
+    --preview-start: calc(56px + var(--preview-inset) + var(--application-status-height, 0px));
+    animation-range: var(--preview-start)
+      calc(var(--preview-start) + max(1px, var(--preview-height) - var(--preview-min-height)));
   }
 
   .broadcaster-layout .preview-reserve {
