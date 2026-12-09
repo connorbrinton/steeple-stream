@@ -1,9 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { connection } from "../../public/assets/connection.ts";
-import {
-  getUpdateAvailable,
-  subscribeToUpdates,
-} from "../../public/assets/application-updates.ts";
+import { getUpdateAvailable, subscribeToUpdates } from "../../public/assets/application-updates.ts";
 
 export function ApplicationStatus() {
   const status = useSyncExternalStore(connection.subscribe, connection.getStatus);
