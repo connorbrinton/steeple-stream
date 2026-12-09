@@ -1406,7 +1406,13 @@ video {
 
 .broadcaster-layout {
   --preview-inset: 20px;
-  --preview-height: min(56.25cqw, max(0px, calc(90svh - 56px - var(--application-status-height, 0px) - var(--preview-inset) - 16px)));
+  --preview-height: min(
+    56.25cqw,
+    max(
+      0px,
+      calc(90svh - 56px - var(--application-status-height, 0px) - var(--preview-inset) - 16px)
+    )
+  );
   --preview-sticky-height: 25svh;
   --preview-min-height: min(var(--preview-height), var(--preview-sticky-height));
   display: block;
