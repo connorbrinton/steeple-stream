@@ -1729,3 +1729,37 @@ video {
 .frame-shot-actions .button {
   min-height: 44px;
 }
+
+.application-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 5px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.application-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.application-connection-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.application-connection[data-connection="reachable"] .application-connection-dot {
+  background: #16834b;
+}
+
+.application-connection[data-connection="unreachable"] .application-connection-dot {
+  background: #c76c16;
+}
