@@ -111,12 +111,27 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
 
 test("fallback polling offers an operator-controlled refresh", async ({ page }) => {
   await page.clock.install();
+  // A controlled page does not imply that the broadcaster's asynchronous
+  // registration has finished and installed its fallback polling timer.
+  await page.addInitScript(() => {
+    const update = ServiceWorkerRegistration.prototype.update;
+    window.workerUpdateCalls = 0;
+    ServiceWorkerRegistration.prototype.update = function () {
+      window.workerUpdateCalls++;
+      return update.call(this);
+    };
+  });
   await waitForCachedShell(page);
+  await expect.poll(() => page.evaluate(() => window.workerUpdateCalls)).toBeGreaterThan(0);
   const refresh = page.getByRole("button", { name: "Refresh for new version" });
   await expect(refresh).toBeHidden();
   const initialCommit = await page.locator("#app-revision").textContent();
+  const initialUpdateCalls = await page.evaluate(() => window.workerUpdateCalls);
   await page.request.post("/fixture/worker-update");
   await page.clock.fastForward(5 * 60 * 1000);
+  await expect
+    .poll(() => page.evaluate(() => window.workerUpdateCalls))
+    .toBeGreaterThan(initialUpdateCalls);
   await expect(refresh).toBeVisible();
   await expect(page.locator("#app-revision")).toHaveText(initialCommit);
   await refresh.click();
