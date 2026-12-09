@@ -1,3 +1,4 @@
+import { cacheDiagnostics, checkForApplicationUpdate, clientCommit, shortCommit, workerCommit } from "./application-updates.js";
 import { connection } from "./connection.js";
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
@@ -33,63 +34,6 @@ function loadHlsScript(): Promise<void> {
     document.head.append(script);
   });
 }
-
-function workerCommit(worker: ServiceWorker | null): Promise<string> {
-  if (!worker) return Promise.resolve("Not installed");
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    let complete = false;
-    const finish = (value: string) => {
-      if (complete) return;
-      complete = true;
-      clearTimeout(timer);
-      channel.port1.close();
-      resolve(value);
-    };
-    const timer = setTimeout(() => finish("No response"), 2000);
-    channel.port1.addEventListener("message", (event) => {
-      finish(typeof event.data?.commit === "string" ? event.data.commit : "Unknown");
-    });
-    channel.port1.start();
-    try {
-      worker.postMessage({ type: "GET_VERSION" }, [channel.port2]);
-    } catch {
-      finish("Unavailable");
-    }
-  });
-}
-
-async function cacheDiagnostics(): Promise<string> {
-  if (!("caches" in window)) return "Cache Storage unavailable";
-  const required = ["/app-shell", "/build/app.js", "/build/app.css"];
-  const keys = (await caches.keys()).filter((key) => key.startsWith("workbox-precache-"));
-  if (!keys.length) return "No Workbox cache installed";
-  const descriptions: string[] = [];
-  for (const name of keys) {
-    const cache = await caches.open(name);
-    const cachedPaths = new Set(
-      (await cache.keys()).map((request) => new URL(request.url).pathname),
-    );
-    const missing = required.filter((url) => !cachedPaths.has(url));
-    descriptions.push(
-      missing.length
-        ? `Incomplete (missing: ${missing.join(", ")})`
-        : `Complete (${cachedPaths.size} cached resources)`,
-    );
-  }
-  return descriptions.join("; ");
-}
-
-// oxlint-disable no-underscore-dangle -- Vite injects this build-time identifier.
-declare const __STEEPLE_BUILD_COMMIT__: string;
-
-// This revision is baked into the JS bundle. It remains available even if the
-// appliance has upgraded while this browser is running an older offline shell.
-const clientCommit =
-  typeof __STEEPLE_BUILD_COMMIT__ === "string" ? __STEEPLE_BUILD_COMMIT__ : "development";
-// oxlint-enable no-underscore-dangle
-const shortCommit = (revision: string) =>
-  /^[0-9a-f]{40}$/i.test(revision) ? revision.slice(0, 9) : revision;
 
 export function mountBroadcaster(root: ParentNode = document) {
   const signalController = new AbortController();
@@ -653,7 +597,6 @@ export function mountBroadcaster(root: ParentNode = document) {
   if (window.SteepleEarlyPlay?.requested) requestPreview();
 
   /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
-  let checkForUpdate: (() => void) | undefined;
 
   async function connect() {
     if (signal.aborted || sessionPending || signInPending) return;
@@ -686,7 +629,7 @@ export function mountBroadcaster(root: ParentNode = document) {
         "version",
         (event) => {
           const { commit } = JSON.parse(event.data);
-          if (typeof commit === "string" && commit !== clientCommit) checkForUpdate?.();
+          if (typeof commit === "string" && commit !== clientCommit) checkForApplicationUpdate();
         },
         { signal },
       );
@@ -910,67 +853,9 @@ export function mountBroadcaster(root: ParentNode = document) {
     { signal },
   );
 
-  async function registerOfflineShell() {
-    if (!("serviceWorker" in navigator)) return;
-    const refreshUpdate = root.querySelector<HTMLButtonElement>("#refresh-update")!;
-    refreshUpdate.addEventListener("click", () => location.reload(), { signal });
-    const checkUpdateReady = async () => {
-      const controller = navigator.serviceWorker.controller;
-      if (!controller) return;
-      const revision = await workerCommit(controller);
-      if (signal.aborted || controller !== navigator.serviceWorker.controller) return;
-      refreshUpdate.hidden = !/^[0-9a-f]{40}$/i.test(revision) || revision === clientCommit;
-    };
-    navigator.serviceWorker.addEventListener("controllerchange", () => void checkUpdateReady(), {
-      signal,
-    });
-    try {
-      const registration = await navigator.serviceWorker.register("/sw.js", {
-        scope: "/",
-        updateViaCache: "none",
-      });
-      if (signal.aborted) return;
-      const activateWaiting = () => {
-        registration.waiting?.postMessage({ type: "SKIP_WAITING" });
-      };
-      const watchInstaller = () => {
-        registration.installing?.addEventListener("statechange", activateWaiting, { signal });
-        activateWaiting();
-      };
-      registration.addEventListener("updatefound", watchInstaller, { signal });
-      watchInstaller();
-      void checkUpdateReady();
-
-      // Update checks must never delay app startup or interrupt the operator.
-      checkForUpdate = () => {
-        void registration.update().catch(console.warn);
-        void checkUpdateReady();
-      };
-      checkForUpdate?.();
-      window.addEventListener("online", checkForUpdate, { signal });
-      window.addEventListener("focus", checkForUpdate, { signal });
-      repeat(
-        () => {
-          if (!document.hidden && navigator.onLine) checkForUpdate?.();
-        },
-        5 * 60 * 1000,
-      );
-      document.addEventListener(
-        "visibilitychange",
-        () => {
-          if (!document.hidden) checkForUpdate?.();
-        },
-        { signal },
-      );
-    } catch (error) {
-      console.warn("Offline shell could not be installed", error);
-    }
-  }
-
   restorePresets();
   const disposeManual = installManualCamera(() => csrfToken);
   const disposeFrame = installFrameShot(adminPreview, () => csrfToken);
-  void registerOfflineShell();
   const unsubscribeConnection = connection.subscribe((status) => {
     if (status === "unreachable") markDisconnected();
     if (status === "reachable") void connect();
