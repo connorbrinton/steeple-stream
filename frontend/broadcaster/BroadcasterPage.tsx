@@ -13,9 +13,6 @@ const markup = `
         <div class="status" id="broadcaster-status">
           <span id="status-dot" class="dot"></span><span id="status-label">Connecting…</span>
         </div>
-        <button id="refresh-update" class="button compact" type="button" hidden>
-          Refresh for new version
-        </button>
       </header>
       <section class="layout admin-grid broadcaster-layout">
         <div class="preview-anchor">
