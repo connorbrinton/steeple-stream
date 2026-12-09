@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getJson } from "../shared/api.ts";
+import { connection } from "../../public/assets/connection.ts";
 
 type BroadcastStatus = "offline" | "live" | "replay";
 
@@ -60,20 +61,30 @@ export function App() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let refreshing = false;
     const refresh = async () => {
+      if (refreshing || controller.signal.aborted) return;
+      refreshing = true;
       try {
         const nextState = await getJson<PublicState>("/api/public-state", controller.signal);
-        setResult({ state: nextState, unavailable: false });
+        if (!controller.signal.aborted) setResult({ state: nextState, unavailable: false });
       } catch (error) {
         if (controller.signal.aborted) return;
         console.error(error);
         setResult((current) => ({ ...current, unavailable: true }));
+      } finally {
+        refreshing = false;
       }
     };
     void refresh();
+    const unsubscribe = connection.subscribe((status) => {
+      if (status === "reachable") void refresh();
+      if (status === "unreachable") setResult((current) => ({ ...current, unavailable: true }));
+    });
     const timer = window.setInterval(() => void refresh(), refreshIntervalMs);
     return () => {
       controller.abort();
+      unsubscribe();
       window.clearInterval(timer);
     };
   }, []);

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import "../../public/assets/app.css";
+import { startConnectionMonitor } from "../../public/assets/connection.ts";
 import { BroadcasterPage } from "../broadcaster/BroadcasterPage.tsx";
 import { App } from "../landing/App.tsx";
 import { OccurrencePage } from "../landing/OccurrencePage.tsx";
@@ -14,6 +15,8 @@ if ("serviceWorker" in navigator) {
     .register("/sw.js", { scope: "/", updateViaCache: "none" })
     .catch((error: unknown) => console.warn("Offline shell could not be installed", error));
 }
+
+startConnectionMonitor();
 
 const root = document.querySelector("#root");
 if (!root) throw new Error("Application root element was not found");

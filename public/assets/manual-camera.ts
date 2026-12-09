@@ -98,10 +98,13 @@ export function installManualCamera(csrf: () => string) {
   };
 
   const send = async (velocity: Velocity, keepalive = false) => {
+    const token = csrf();
+    if (!token) return;
     const response = await fetch("/api/ptz/move", {
       method: "POST",
       keepalive,
-      headers: { "content-type": "application/json", "x-steeple-csrf": csrf() },
+      signal: AbortSignal.timeout(3000),
+      headers: { "content-type": "application/json", "x-steeple-csrf": token },
       body: JSON.stringify({ ...velocity, session, sequence: sequence++ }),
     });
     if (!response.ok) {
@@ -143,6 +146,7 @@ export function installManualCamera(csrf: () => string) {
     options,
   );
   window.addEventListener("camera-source-changed", reset, options);
+  window.addEventListener("camera-connection-lost", reset, options);
   window.addEventListener("camera-framing-open", reset, options);
   document.querySelector("#ptz-controls")?.addEventListener("click", reset, {
     ...options,
@@ -152,7 +156,7 @@ export function installManualCamera(csrf: () => string) {
     pad.addEventListener(
       "pointerdown",
       (event) => {
-        if (event.button !== 0 || drags.has(pad)) return;
+        if (!csrf() || event.button !== 0 || drags.has(pad)) return;
         if (!drags.size) reset();
         const rect = pad.getBoundingClientRect();
         drags.set(pad, {
@@ -206,6 +210,7 @@ export function installManualCamera(csrf: () => string) {
   };
   const timer = setInterval(() => {
     if (
+      !csrf() ||
       document.hidden ||
       !document.hasFocus() ||
       host.closest("[hidden]") ||

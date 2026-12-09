@@ -111,12 +111,27 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
 
 test("fallback polling offers an operator-controlled refresh", async ({ page }) => {
   await page.clock.install();
+  // A controlled page does not imply that the broadcaster's asynchronous
+  // registration has finished and installed its fallback polling timer.
+  await page.addInitScript(() => {
+    const update = ServiceWorkerRegistration.prototype.update;
+    window.workerUpdateCalls = 0;
+    ServiceWorkerRegistration.prototype.update = function () {
+      window.workerUpdateCalls++;
+      return update.call(this);
+    };
+  });
   await waitForCachedShell(page);
+  await expect.poll(() => page.evaluate(() => window.workerUpdateCalls)).toBeGreaterThan(0);
   const refresh = page.getByRole("button", { name: "Refresh for new version" });
   await expect(refresh).toBeHidden();
   const initialCommit = await page.locator("#app-revision").textContent();
+  const initialUpdateCalls = await page.evaluate(() => window.workerUpdateCalls);
   await page.request.post("/fixture/worker-update");
   await page.clock.fastForward(5 * 60 * 1000);
+  await expect
+    .poll(() => page.evaluate(() => window.workerUpdateCalls))
+    .toBeGreaterThan(initialUpdateCalls);
   await expect(refresh).toBeVisible();
   await expect(page.locator("#app-revision")).toHaveText(initialCommit);
   await refresh.click();
@@ -215,4 +230,32 @@ test("administrator routes load offline without exposing private data", async ({
   } finally {
     await context.setOffline(false);
   }
+});
+
+test("broadcaster revalidates its session after an outage without reloading", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright WebKit offline emulation is unreliable");
+  await waitForCachedShell(page);
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-control-session-ready", "true");
+  await page.evaluate(() => {
+    window.recoveryMarker = true;
+  });
+  await context.setOffline(true);
+  try {
+    await expect(page.locator("#status-label")).toContainText("Disconnected", {
+      timeout: 20000,
+    });
+    await expect(html).not.toHaveAttribute("data-control-session-ready", "true");
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect(html).toHaveAttribute("data-control-session-ready", "true", {
+    timeout: 20000,
+  });
+  await expect(page.locator("#status-label")).not.toContainText("Disconnected");
+  expect(await page.evaluate(() => window.recoveryMarker)).toBe(true);
 });
