@@ -15,6 +15,16 @@ for (const clickPlay of [true, false]) {
       if (clickPlay) {
         await page.addInitScript(() => {
           const play = HTMLMediaElement.prototype.play;
+          const autoplay = Object.getOwnPropertyDescriptor(
+            HTMLMediaElement.prototype,
+            "autoplay",
+          );
+          Object.defineProperty(HTMLMediaElement.prototype, "autoplay", {
+            ...autoplay,
+            set(value) {
+              autoplay.set.call(this, this.classList.contains("webrtc-prewarm") && value);
+            },
+          });
           HTMLMediaElement.prototype.play = function () {
             if (!window.previewUserActivated && !this.classList.contains("webrtc-prewarm"))
               return Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"));
