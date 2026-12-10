@@ -12,12 +12,11 @@ interface PlaybackReport {
   [key: string]: unknown;
 }
 
-
 export function createPlaybackReporter(sessionId: string, viewerName: () => string) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let playback: PlaybackReport | null = null;
-  function startPlaybackSession(broadcast) {
+  function startPlaybackSession(broadcast: { id: string | null }) {
     if (playback?.broadcastId === broadcast.id) return;
     playback = {
       id: crypto.randomUUID(),
@@ -34,7 +33,7 @@ export function createPlaybackReporter(sessionId: string, viewerName: () => stri
     reportPlayback();
   }
 
-  function updatePlayback(patch) {
+  function updatePlayback(patch: Partial<PlaybackReport>) {
     if (!playback || signal.aborted) return;
     Object.assign(playback, patch);
     reportPlayback();
@@ -61,7 +60,7 @@ export function createPlaybackReporter(sessionId: string, viewerName: () => stri
       }).catch(() => {});
   }
 
-  function observeVideo(video) {
+  function observeVideo(video: HTMLVideoElement) {
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     let waitingAt: number | null = null;
@@ -95,7 +94,6 @@ export function createPlaybackReporter(sessionId: string, viewerName: () => stri
     );
     return () => listeners.abort();
   }
-
 
   const reportTimer = setInterval(() => reportPlayback(), 15000);
   window.addEventListener("pagehide", () => reportPlayback(true), { signal });
