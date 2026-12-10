@@ -310,7 +310,9 @@ function renderHybridPlayer(container, playback, options: any = {}) {
         };
         video.addEventListener("playing", uncover, { once: true });
         if (video.readyState >= 3 && !video.paused) uncover();
-        video.play().catch(() => options.onAutoplayBlocked?.());
+        video.play().catch((error) => {
+          if (error.name === "NotAllowedError" && !stopped) options.onAutoplayBlocked?.();
+        });
         rtcRetryDelay = 2000;
         notify();
       } catch (error) {
