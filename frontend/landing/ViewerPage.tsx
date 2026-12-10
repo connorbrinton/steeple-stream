@@ -100,7 +100,9 @@ export function ViewerPage() {
         void refresh();
       } catch (error) {
         if (!signal.aborted) {
-          setRegistrationError("Could not register your name. Check your connection and try again.");
+          setRegistrationError(
+            "Could not register your name. Check your connection and try again.",
+          );
           console.error(error);
         }
       } finally {
@@ -143,7 +145,11 @@ export function ViewerPage() {
     if (!state) return;
     const { broadcast } = state;
     if (!viewerName) {
-      window.SteeplePlayer.renderSlate(player, "Name Required", "Enter your name to watch the broadcast.");
+      window.SteeplePlayer.renderSlate(
+        player,
+        "Name Required",
+        "Enter your name to watch the broadcast.",
+      );
       return;
     }
     if (broadcast.status === "replay" && broadcast.playback?.recordingUrl) {
@@ -207,7 +213,10 @@ export function ViewerPage() {
           Steeple Stream
         </Link>
         <div className="status">
-          <span id="status-dot" className={`dot ${broadcast?.status === "live" ? broadcast.mode : ""}`} />
+          <span
+            id="status-dot"
+            className={`dot ${broadcast?.status === "live" ? broadcast.mode : ""}`}
+          />
           <span id="status-label">{label}</span>
         </div>
       </header>
