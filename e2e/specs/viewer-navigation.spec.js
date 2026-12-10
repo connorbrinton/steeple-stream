@@ -55,3 +55,26 @@ test("camera administration opens and returns without a document navigation", as
   await expect(page.getByRole("heading", { name: "Administration" })).toBeVisible();
   expect(await page.evaluate(() => window.spaNavigationMarker)).toBe(true);
 });
+
+test("viewer registration is reactive and persists the name across route mounts", async ({
+  page,
+}) => {
+  let registrations = 0;
+  await page.route("**/api/viewers", async (route) => {
+    registrations++;
+    const body = route.request().postDataJSON();
+    expect(body.name).toBe("Test Viewer");
+    expect(body.sessionId).toBeTruthy();
+    await route.fulfill({ status: 200, json: {} });
+  });
+  await page.goto("/broadcasts/stakecenter");
+  await expect(page.getByRole("heading", { name: "Name Required" })).toBeVisible();
+  await page.getByPlaceholder("Your name").fill("Test Viewer");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.locator("#name-panel")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Broadcast Offline" })).toBeVisible();
+  await page.getByRole("link", { name: "Steeple Stream" }).click();
+  await page.getByRole("link", { name: "Watch live" }).click();
+  await expect.poll(() => registrations).toBe(2);
+  await expect(page.locator("#name-panel")).toHaveCount(0);
+});
