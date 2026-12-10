@@ -110,7 +110,12 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
 });
 
 test("fallback polling offers an operator-controlled refresh", async ({ page }) => {
-  await page.clock.install();
+  // Accelerate only the fallback interval; keep worker messaging and network time real.
+  await page.addInitScript(() => {
+    const interval = window.setInterval.bind(window);
+    window.setInterval = (callback, delay, ...args) =>
+      interval(callback, delay === 5 * 60 * 1000 ? 1000 : delay, ...args);
+  });
   // A controlled page does not imply that the broadcaster's asynchronous
   // registration has finished and installed its fallback polling timer.
   await page.addInitScript(() => {
@@ -137,7 +142,6 @@ test("fallback polling offers an operator-controlled refresh", async ({ page }) 
   const initialCommit = await page.locator("#app-revision").textContent();
   const initialUpdateCalls = await page.evaluate(() => window.workerUpdateCalls);
   await page.request.post("/fixture/worker-update");
-  await page.clock.fastForward(5 * 60 * 1000);
   await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
   await expect
     .poll(() => page.evaluate(() => window.workerUpdateCalls))
@@ -302,7 +306,12 @@ test("shared connection status survives navigation and reports outages", async (
 test("an update can be applied from the homepage without visiting broadcaster", async ({
   page,
 }) => {
-  await page.clock.install();
+  // Accelerate only the fallback interval; keep worker messaging and network time real.
+  await page.addInitScript(() => {
+    const interval = window.setInterval.bind(window);
+    window.setInterval = (callback, delay, ...args) =>
+      interval(callback, delay === 5 * 60 * 1000 ? 1000 : delay, ...args);
+  });
   await page.addInitScript(() => {
     const update = ServiceWorkerRegistration.prototype.update;
     window.workerUpdateCalls = 0;
@@ -332,7 +341,6 @@ test("an update can be applied from the homepage without visiting broadcaster", 
     window.updateNavigationMarker = true;
   });
   await page.request.post("/fixture/worker-update");
-  await page.clock.fastForward(5 * 60 * 1000);
   await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
   await expect(refresh).toBeVisible();
   expect(await page.evaluate(() => window.updateNavigationMarker)).toBe(true);
