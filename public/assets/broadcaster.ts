@@ -603,7 +603,6 @@ export function mountBroadcaster(root: ParentNode = document) {
       });
   }
 
-
   /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
   async function connect() {
     if (signal.aborted || sessionPending || signInPending) return;
