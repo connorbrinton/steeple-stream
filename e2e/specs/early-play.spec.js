@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 for (const clickPlay of [true, false]) {
   test(
-    clickPlay ? "Play works before media negotiation" : "The broadcaster preview autoplays muted",
+    clickPlay ? "Play appears only when autoplay is blocked" : "The broadcaster preview autoplays muted",
     async ({ page }) => {
       await page.addInitScript(() => {
         window.blockedPlayerStyles = [];
@@ -12,6 +12,23 @@ for (const clickPlay of [true, false]) {
           }
         });
       });
+      if (clickPlay) {
+        await page.addInitScript(() => {
+          const play = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function () {
+            if (!window.previewUserActivated && !this.classList.contains("webrtc-prewarm"))
+              return Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"));
+            return play.call(this);
+          };
+          document.addEventListener(
+            "click",
+            (event) => {
+              if (event.target.closest("#preview-play")) window.previewUserActivated = true;
+            },
+            true,
+          );
+        });
+      }
       let release;
       const gate = new Promise((resolve) => {
         release = resolve;
@@ -44,17 +61,19 @@ for (const clickPlay of [true, false]) {
       await page.goto("/broadcasts/stakecenter/broadcaster");
       await expect.poll(() => requestedState).toBe(true);
       const play = page.getByRole("button", { name: "Play camera preview" });
-      await expect(play).toBeVisible();
-      if (clickPlay) {
-        await play.click();
-        expect(await page.evaluate(() => window.SteepleEarlyPlay.requested)).toBe(true);
-        expect(await page.locator("#preview-play-message").textContent()).toContain("Connecting");
-      } else {
+      await expect(play).toBeHidden();
+      await expect(page.locator(".preview-spinner")).toBeVisible();
+      if (!clickPlay) {
         await page.evaluate(() =>
           localStorage.setItem("steeple-stream:audio", JSON.stringify({ volume: 1, muted: false })),
         );
       }
       release();
+      if (clickPlay) {
+        await expect(play).toBeVisible();
+        await expect(page.locator(".preview-spinner")).toBeHidden();
+        await play.click();
+      }
       await expect
         .poll(
           () =>
