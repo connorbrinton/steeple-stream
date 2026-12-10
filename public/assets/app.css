@@ -30,7 +30,7 @@ body {
 }
 
 .public-shell {
-  min-height: calc(100vh - var(--application-status-height, 0px));
+  min-height: 100vh;
 }
 
 .public-header {
@@ -206,7 +206,7 @@ body {
 .admin-sidebar {
   position: sticky;
   top: 0;
-  height: calc(100vh - var(--application-status-height, 0px));
+  height: 100vh;
   padding: 24px 16px;
   border-right: 1px solid var(--line);
   background: var(--panel);
@@ -1406,13 +1406,7 @@ video {
 
 .broadcaster-layout {
   --preview-inset: 20px;
-  --preview-height: min(
-    56.25cqw,
-    max(
-      0px,
-      calc(90svh - 56px - var(--application-status-height, 0px) - var(--preview-inset) - 16px)
-    )
-  );
+  --preview-height: min(56.25cqw, max(0px, calc(90svh - 56px - var(--preview-inset) - 16px)));
   --preview-sticky-height: 25svh;
   --preview-min-height: min(var(--preview-height), var(--preview-sticky-height));
   display: block;
@@ -1526,9 +1520,10 @@ video {
     top: 0;
     animation: shrink-camera-preview linear both;
     animation-timeline: scroll(root);
-    --preview-start: calc(56px + var(--preview-inset) + var(--application-status-height, 0px));
-    animation-range: var(--preview-start)
-      calc(var(--preview-start) + max(1px, var(--preview-height) - var(--preview-min-height)));
+    animation-range: calc(56px + var(--preview-inset))
+      calc(
+        56px + var(--preview-inset) + max(1px, var(--preview-height) - var(--preview-min-height))
+      );
   }
 
   .broadcaster-layout .preview-reserve {
@@ -1733,38 +1728,4 @@ video {
 
 .frame-shot-actions .button {
   min-height: 44px;
-}
-
-.application-status {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 5px 20px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-  font-size: 12px;
-}
-
-.application-connection {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-}
-
-.application-connection-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.application-connection[data-connection="reachable"] .application-connection-dot {
-  background: #16834b;
-}
-
-.application-connection[data-connection="unreachable"] .application-connection-dot {
-  background: #c76c16;
 }
