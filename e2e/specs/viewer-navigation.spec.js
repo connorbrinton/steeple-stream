@@ -59,13 +59,10 @@ test("camera administration opens and returns without a document navigation", as
 test("viewer registration is reactive and persists the name across route mounts", async ({
   page,
 }) => {
-  let registrations = 0;
-  await page.route("**/api/viewers", async (route) => {
-    registrations++;
-    const body = route.request().postDataJSON();
-    expect(body.name).toBe("Test Viewer");
-    expect(body.sessionId).toBeTruthy();
-    await route.fulfill({ status: 200, json: {} });
+  const registrations = [];
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname === "/api/viewers" && response.ok())
+      registrations.push(response.request().postDataJSON());
   });
   await page.goto("/broadcasts/stakecenter");
   await expect(page.getByRole("heading", { name: "Name Required" })).toBeVisible();
@@ -75,6 +72,9 @@ test("viewer registration is reactive and persists the name across route mounts"
   await expect(page.getByRole("heading", { name: "Broadcast Offline" })).toBeVisible();
   await page.getByRole("link", { name: "Steeple Stream" }).click();
   await page.getByRole("link", { name: "Watch live" }).click();
-  await expect.poll(() => registrations).toBe(2);
+  await expect.poll(() => registrations.length).toBe(2);
+  expect(registrations[0].name).toBe("Test Viewer");
+  expect(registrations[0].sessionId).toBeTruthy();
+  expect(registrations[1]).toEqual(registrations[0]);
   await expect(page.locator("#name-panel")).toHaveCount(0);
 });
