@@ -10,7 +10,6 @@ import { OccurrencePage } from "../landing/OccurrencePage.tsx";
 import { ViewerPage } from "../landing/ViewerPage.tsx";
 import { AdminApp, Overview, People, Schedules, Units } from "../manage/AdminApp.tsx";
 import { CameraAdminPage } from "../manage/CameraAdminPage.tsx";
-import { ApplicationStatus } from "../shared/ApplicationStatus.tsx";
 
 startConnectionMonitor();
 startApplicationUpdates();
@@ -38,7 +37,6 @@ const router = createBrowserRouter([
 
 createRoot(root).render(
   <StrictMode>
-    <ApplicationStatus />
     <RouterProvider router={router} />
   </StrictMode>,
 );
