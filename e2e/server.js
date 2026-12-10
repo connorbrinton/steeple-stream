@@ -260,6 +260,15 @@ server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ startedAt }));
       return;
     }
+    if (req.method === "POST" && url.pathname === "/api/viewers") {
+      const body = await readJson(req);
+      if (!body.name || !body.sessionId) {
+        res.writeHead(400).end();
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+      return;
+    }
     if (url.pathname === "/api/public-state") {
       const upcoming = {
         key: "conference-public/2026-10-18",
