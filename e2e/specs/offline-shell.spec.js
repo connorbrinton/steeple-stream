@@ -144,7 +144,7 @@ test("fallback polling offers an operator-controlled refresh", async ({ page }) 
   await refresh.click();
   await expect(page.locator("#app-revision")).not.toHaveText(initialCommit);
   await expect(refresh).toBeHidden();
-  await expect(page.getByRole("button", { name: "Play camera preview" })).toBeVisible();
+  await expect(page.locator("#admin-preview")).toBeVisible();
 });
 
 test("a reconnected event stream offers one refresh without waiting for polling", async ({
