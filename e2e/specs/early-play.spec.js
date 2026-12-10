@@ -2,7 +2,9 @@ import { test, expect } from "@playwright/test";
 
 for (const clickPlay of [true, false]) {
   test(
-    clickPlay ? "Play appears only when autoplay is blocked" : "The broadcaster preview autoplays muted",
+    clickPlay
+      ? "Play appears only when autoplay is blocked"
+      : "The broadcaster preview autoplays muted",
     async ({ page }) => {
       await page.addInitScript(() => {
         window.blockedPlayerStyles = [];
@@ -15,10 +17,7 @@ for (const clickPlay of [true, false]) {
       if (clickPlay) {
         await page.addInitScript(() => {
           const play = HTMLMediaElement.prototype.play;
-          const autoplay = Object.getOwnPropertyDescriptor(
-            HTMLMediaElement.prototype,
-            "autoplay",
-          );
+          const autoplay = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "autoplay");
           Object.defineProperty(HTMLMediaElement.prototype, "autoplay", {
             ...autoplay,
             set(value) {
