@@ -61,11 +61,13 @@ function harness() {
     clearTimeout,
   });
   // Manual controls and framing are exercised separately; stub their installers here.
+  context.clientCommit = "development";
+  context.shortCommit = (revision) => revision;
   context.connection = { subscribe: () => () => {}, getStatus: () => "checking", check() {} };
   context.installManualCamera = () => () => cleanup.push("manual");
   context.installFrameShot = () => () => cleanup.push("frame");
   const script = source
-    .replace(/^import .*(manual-camera|frame-shot|connection).*;\n/gm, "")
+    .replace(/^import .*(manual-camera|frame-shot|connection|application-updates).*;\n/gm, "")
     .replace("export function mountBroadcaster", "function mountBroadcaster")
     .replace('let csrfToken = "";', 'let csrfToken = "test";')
     .replace("async function refresh() {", "async function originalRefresh() {");

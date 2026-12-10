@@ -116,19 +116,29 @@ test("fallback polling offers an operator-controlled refresh", async ({ page }) 
   await page.addInitScript(() => {
     const update = ServiceWorkerRegistration.prototype.update;
     window.workerUpdateCalls = 0;
+    window.workerUpdatesPending = 0;
     ServiceWorkerRegistration.prototype.update = function () {
       window.workerUpdateCalls++;
-      return update.call(this);
+      window.workerUpdatesPending++;
+      return update.call(this).finally(() => {
+        window.workerUpdatesPending--;
+      });
     };
   });
   await waitForCachedShell(page);
   await expect.poll(() => page.evaluate(() => window.workerUpdateCalls)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
+  await expect(page.locator(".application-connection")).toHaveAttribute(
+    "data-connection",
+    "reachable",
+  );
   const refresh = page.getByRole("button", { name: "Refresh for new version" });
   await expect(refresh).toBeHidden();
   const initialCommit = await page.locator("#app-revision").textContent();
   const initialUpdateCalls = await page.evaluate(() => window.workerUpdateCalls);
   await page.request.post("/fixture/worker-update");
   await page.clock.fastForward(5 * 60 * 1000);
+  await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
   await expect
     .poll(() => page.evaluate(() => window.workerUpdateCalls))
     .toBeGreaterThan(initialUpdateCalls);
@@ -258,4 +268,76 @@ test("broadcaster revalidates its session after an outage without reloading", as
   });
   await expect(page.locator("#status-label")).not.toContainText("Disconnected");
   expect(await page.evaluate(() => window.recoveryMarker)).toBe(true);
+});
+
+test("shared connection status survives navigation and reports outages", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright WebKit offline emulation is unreliable");
+  await waitForCachedShell(page);
+  const status = page.locator(".application-connection");
+  await expect(status).toHaveAttribute("data-connection", "reachable");
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Watch a meeting" })).toBeVisible();
+  await expect(status).toHaveText("Server connected");
+  await expect(page.getByRole("link", { name: "Watch live" })).toBeVisible();
+  await page.evaluate(() => {
+    window.statusNavigationMarker = true;
+  });
+  await page.getByRole("link", { name: "Watch live" }).click();
+  await expect(status).toHaveText("Server connected");
+  await expect(page.locator(".application-status")).toHaveCount(1);
+  await context.setOffline(true);
+  try {
+    await expect(status).toHaveText("Disconnected · retrying", { timeout: 20000 });
+  } finally {
+    await context.setOffline(false);
+  }
+  await expect(status).toHaveText("Server connected", { timeout: 20000 });
+  expect(await page.evaluate(() => window.statusNavigationMarker)).toBe(true);
+});
+
+test("an update can be applied from the homepage without visiting broadcaster", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const update = ServiceWorkerRegistration.prototype.update;
+    window.workerUpdateCalls = 0;
+    window.workerUpdatesPending = 0;
+    ServiceWorkerRegistration.prototype.update = function () {
+      window.workerUpdateCalls++;
+      window.workerUpdatesPending++;
+      return update.call(this).finally(() => {
+        window.workerUpdatesPending--;
+      });
+    };
+  });
+  await page.goto("/?page=landing");
+  await expect(page.getByRole("heading", { name: "Watch a meeting" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.workerUpdateCalls)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
+  await expect(page.locator(".application-connection")).toHaveAttribute(
+    "data-connection",
+    "reachable",
+  );
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
+  const refresh = page.getByRole("button", { name: "Refresh for new version" });
+  await expect(refresh).toBeHidden();
+  await page.evaluate(() => {
+    window.updateNavigationMarker = true;
+  });
+  await page.request.post("/fixture/worker-update");
+  await page.clock.fastForward(5 * 60 * 1000);
+  await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
+  await expect(refresh).toBeVisible();
+  expect(await page.evaluate(() => window.updateNavigationMarker)).toBe(true);
+  await refresh.click();
+  await expect(page.getByRole("heading", { name: "Watch a meeting" })).toBeVisible();
+  await expect(refresh).toBeHidden();
+  expect(await page.evaluate(() => window.updateNavigationMarker)).toBeUndefined();
 });
