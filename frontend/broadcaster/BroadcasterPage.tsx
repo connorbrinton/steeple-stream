@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
+import { getUpdateAvailable, subscribeToUpdates } from "../../public/assets/application-updates.ts";
 import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
 import { installEarlyPlay } from "../../public/assets/early-play.ts";
 import { installPreviewScrollFallback } from "../../public/assets/preview-scroll.ts";
@@ -13,6 +14,9 @@ const markup = `
         <div class="status" id="broadcaster-status">
           <span id="status-dot" class="dot"></span><span id="status-label">Connecting…</span>
         </div>
+        <button id="refresh-update" class="button compact" type="button" hidden>
+          Refresh for new version
+        </button>
       </header>
       <section class="layout admin-grid broadcaster-layout">
         <div class="preview-anchor">
@@ -169,10 +173,20 @@ export function BroadcasterPage() {
     const root = host.current;
     if (!root) return;
     root.innerHTML = markup;
+    const refreshButton = root.querySelector<HTMLButtonElement>("#refresh-update")!;
+    const updateRefreshButton = () => {
+      refreshButton.hidden = !getUpdateAvailable();
+    };
+    const reload = () => location.reload();
+    refreshButton.addEventListener("click", reload);
+    const unsubscribe = subscribeToUpdates(updateRefreshButton);
+    updateRefreshButton();
     const disposeEarlyPlay = installEarlyPlay(root);
     const controller = mountBroadcaster(root);
     const disposeScroll = installPreviewScrollFallback();
     return () => {
+      unsubscribe();
+      refreshButton.removeEventListener("click", reload);
       controller.dispose();
       disposeScroll?.();
       disposeEarlyPlay?.();
