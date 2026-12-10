@@ -491,6 +491,7 @@ export function mountBroadcaster(root: ParentNode = document) {
     if (window.SteeplePlayer.renderPreviewStatus(adminPreview, state.source)) {
       setPreviewPlaying(false);
       showPreviewTransport({ transport: "unavailable" });
+      window.SteepleEarlyPlay?.playing();
       return;
     }
     const broadcast = state.broadcast;
@@ -498,7 +499,10 @@ export function mountBroadcaster(root: ParentNode = document) {
     const hlsUrl = playback?.hlsUrl;
     const webrtcUrl = playback?.webrtcUrl;
     const streamKey = previewStreamKey(latestHealth?.ingest);
-    if (latestPreviewSignature !== streamKey) showPreviewTransport({ transport: "connecting" });
+    if (latestPreviewSignature !== streamKey) {
+      showPreviewTransport({ transport: "connecting" });
+      window.SteepleEarlyPlay?.waiting();
+    }
     latestPreviewSignature = streamKey;
     if (hlsUrl && webrtcUrl) {
       window.SteeplePlayer.renderHybridLive(adminPreview, playback, {
@@ -592,15 +596,12 @@ export function mountBroadcaster(root: ParentNode = document) {
       })
       .catch((error) => {
         if (signal.aborted) return;
-        window.SteepleEarlyPlay?.blocked();
-        root.querySelector("#preview-play-message")!.textContent =
-          "Preview failed to load. Tap Play to retry.";
+        previewRequested = false;
+        window.SteepleEarlyPlay?.waiting();
         console.error(error);
       });
   }
-  root.querySelector("#preview-play")!.addEventListener("click", requestPreview, { signal });
-  // early-play.js runs before the main bundle. Honor clicks made during a slow initial load.
-  if (window.SteepleEarlyPlay?.requested) requestPreview();
+
 
   /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
   async function connect() {
