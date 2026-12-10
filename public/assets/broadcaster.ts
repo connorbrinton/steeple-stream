@@ -501,7 +501,7 @@ export function mountBroadcaster(root: ParentNode = document) {
     const streamKey = previewStreamKey(latestHealth?.ingest);
     if (latestPreviewSignature !== streamKey) {
       showPreviewTransport({ transport: "connecting" });
-      window.SteepleEarlyPlay?.waiting();
+      if (!previewPlaying) window.SteepleEarlyPlay?.waiting();
     }
     latestPreviewSignature = streamKey;
     if (hlsUrl && webrtcUrl) {
@@ -554,6 +554,7 @@ export function mountBroadcaster(root: ParentNode = document) {
     }
     setPreviewPlaying(false);
     showPreviewTransport({ transport: "unavailable" });
+    window.SteepleEarlyPlay?.playing();
     window.SteeplePlayer.renderSlate(
       adminPreview,
       "Preview Unavailable",
