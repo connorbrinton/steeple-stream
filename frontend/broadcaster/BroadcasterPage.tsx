@@ -44,10 +44,10 @@ const markup = `
               <span id="frame-shot-move-status" role="status" hidden></span>
             </div>
             <div class="preview-start" id="preview-start">
-              <button class="button primary" id="preview-play" type="button">
-                Play camera preview
+              <span class="preview-spinner" role="status" aria-label="Loading camera preview"></span>
+              <button id="preview-play" type="button" aria-label="Play camera preview" hidden>
+                <span aria-hidden="true"></span>
               </button>
-              <span id="preview-play-message" role="status">Ready whenever you are</span>
             </div>
             <div class="preview-connection-status" id="preview-connection-status" hidden></div>
           </div>

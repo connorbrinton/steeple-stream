@@ -1,31 +1,33 @@
-// Preserve synchronous playback activation inside the operator's click.
+// Keep the media element stable across transports and invoke play inside the user gesture.
 export function installEarlyPlay(root: ParentNode) {
   const frame = root.querySelector<HTMLElement>("#admin-preview");
   const video = frame?.querySelector<HTMLVideoElement>(".preview-preplay-video");
   const overlay = root.querySelector<HTMLElement>("#preview-start");
-  const button = root.querySelector<HTMLElement>("#preview-play");
-  const message = root.querySelector<HTMLElement>("#preview-play-message");
-  if (!frame || !video || !button || !overlay || !message) return;
+  const button = root.querySelector<HTMLButtonElement>("#preview-play");
+  const spinner = root.querySelector<HTMLElement>(".preview-spinner");
+  if (!frame || !video || !button || !overlay || !spinner) return;
 
-  // The player reuses this element for HLS, WebRTC, and any later fallback.
   Object.assign(frame, { steepleVideo: video });
   const listeners = new AbortController();
   let requested = false;
-  const tryPlay = () => {
-    const promise = video.play();
-    promise?.catch(() => {
-      // A browser can reject play() before a source has been assigned. The
-      // normal player will retry after media becomes available.
-    });
+  const waiting = () => {
+    overlay.hidden = false;
+    button.hidden = true;
+    spinner.hidden = false;
+  };
+  const blocked = () => {
+    overlay.hidden = false;
+    button.hidden = false;
+    spinner.hidden = true;
   };
   button.addEventListener(
     "click",
     () => {
       requested = true;
-      message.textContent = "Connecting to camera…";
-      // Invoke play() synchronously inside the user gesture, *before* awaiting
-      // any backend requests or media negotiation.
-      tryPlay();
+      waiting();
+      video.play().catch((error) => {
+        if (!listeners.signal.aborted && error.name === "NotAllowedError") blocked();
+      });
     },
     { signal: listeners.signal },
   );
@@ -37,14 +39,8 @@ export function installEarlyPlay(root: ParentNode) {
     playing() {
       overlay.hidden = true;
     },
-    blocked() {
-      overlay.hidden = false;
-      button.textContent = "Play camera preview";
-      message.textContent = "Tap to start the preview.";
-    },
-    waiting() {
-      message.textContent = "Connecting to camera…";
-    },
+    blocked,
+    waiting,
   };
   window.SteepleEarlyPlay = earlyPlay;
   return () => {
