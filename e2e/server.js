@@ -66,7 +66,8 @@ const baseCommit = process.env.STEEPLE_BUILD_COMMIT || process.env.GITHUB_SHA ||
 const currentCommit = () =>
   workerRevision ? workerRevision.toString(16).padStart(40, "0") : baseCommit;
 const replaceCommit = (script) => {
-  if (!script.includes(baseCommit)) throw new Error("Fixture build revision is missing from script");
+  if (!script.includes(baseCommit))
+    throw new Error("Fixture build revision is missing from script");
   return script.replaceAll(baseCommit, currentCommit());
 };
 function start(command, args, name) {
