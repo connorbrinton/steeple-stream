@@ -55,7 +55,8 @@ export function CameraPreview({
     video.playsInline = true;
     video.preload = "none";
     video.setAttribute("aria-hidden", "true");
-    adminPreview.innerHTML = '<div class="slate"><div><h1>Broadcast Offline</h1><p>No stream is currently active.</p></div></div>';
+    adminPreview.innerHTML =
+      '<div class="slate"><div><h1>Broadcast Offline</h1><p>No stream is currently active.</p></div></div>';
     adminPreview.prepend(video);
     Object.assign(adminPreview, { steepleVideo: video, steepleSrc: null });
     let latestIngest: unknown;
