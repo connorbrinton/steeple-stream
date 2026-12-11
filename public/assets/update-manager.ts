@@ -27,7 +27,13 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
 
   function publish(patch: Partial<UpdateSnapshot>) {
     const next = { ...snapshot, ...patch };
-    if (Object.keys(next).every((key) => next[key] === snapshot[key])) return;
+    if (
+      next.serverRevision === snapshot.serverRevision &&
+      next.cachePhase === snapshot.cachePhase &&
+      next.cacheRevision === snapshot.cacheRevision &&
+      next.refreshing === snapshot.refreshing
+    )
+      return;
     snapshot = next;
     for (const listener of listeners) listener();
   }
