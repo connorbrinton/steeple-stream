@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { getUpdateAvailable, subscribeToUpdates } from "../../public/assets/application-updates.ts";
 import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
 import { CameraPreview, type CameraPreviewController } from "./CameraPreview.tsx";
+import { CameraPresets, type PresetSnapshot } from "./CameraPresets.tsx";
 import { installPreviewScrollFallback } from "../../public/assets/preview-scroll.ts";
 
 // This markup is owned by the broadcaster controller, not React. Recreate it
@@ -143,10 +144,21 @@ export function BroadcasterPage() {
 function BroadcasterShell() {
   const host = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [presetAnchor, setPresetAnchor] = useState<HTMLElement | null>(null);
+  const [snapshot, setSnapshot] = useState<PresetSnapshot>({
+    presets: [],
+    cameraReady: false,
+    pendingId: null,
+    recentId: null,
+    currentId: null,
+    request: 0,
+  });
+  const controls = useRef<ReturnType<typeof mountBroadcaster> | null>(null);
   useLayoutEffect(() => {
     const root = host.current!;
     root.innerHTML = markup;
     setAnchor(root.querySelector<HTMLElement>(".preview-anchor")!);
+    setPresetAnchor(root.querySelector<HTMLElement>("#ptz-controls")!);
   }, []);
 
   const mount = useCallback((preview: CameraPreviewController) => {
@@ -159,11 +171,13 @@ function BroadcasterShell() {
     refreshButton.addEventListener("click", reload);
     const unsubscribe = subscribeToUpdates(updateRefreshButton);
     updateRefreshButton();
-    const controller = mountBroadcaster(root, preview);
+    const controller = mountBroadcaster(root, preview, setSnapshot);
+    controls.current = controller;
     const disposeScroll = installPreviewScrollFallback();
     return () => {
       unsubscribe();
       refreshButton.removeEventListener("click", reload);
+      controls.current = null;
       controller.dispose();
       disposeScroll?.();
     };
@@ -173,6 +187,15 @@ function BroadcasterShell() {
     <>
       <div ref={host} />
       {anchor && createPortal(<CameraPreview mount={mount} />, anchor)}
+      {presetAnchor &&
+        createPortal(
+          <CameraPresets
+            snapshot={snapshot}
+            recall={(id, hasPosition) => void controls.current?.recallPreset(id, hasPosition)}
+            clearRecent={(request) => controls.current?.clearRecent(request)}
+          />,
+          presetAnchor,
+        )}
     </>
   );
 }
