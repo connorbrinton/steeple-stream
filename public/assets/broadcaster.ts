@@ -24,6 +24,14 @@ export function mountBroadcaster(
     updateHealth(ingest: unknown): void;
     setCoordinatedRecall(enabled: boolean): void;
   },
+  publishPresets: (snapshot: {
+    presets: any[];
+    cameraReady: boolean;
+    pendingId: string | null;
+    recentId: string | null;
+    currentId: string | null;
+    request: number;
+  }) => void,
 ) {
   const signalController = new AbortController();
   const { signal } = signalController;
@@ -38,7 +46,6 @@ export function mountBroadcaster(
   const statusLabel = root.querySelector("#status-label")!;
   const details = root.querySelector<HTMLElement>("#broadcast-details")!;
   const broadcastControlsGroup = root.querySelector("#broadcast-controls-group")!;
-  const ptzControls = root.querySelector("#ptz-controls")!;
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
   const unitDialog = root.querySelector<HTMLDialogElement>("#unit-dialog")!;
   const unitDialogOptions = root.querySelector("#unit-dialog-options")!;
@@ -116,6 +123,19 @@ export function mountBroadcaster(
   let pendingSmoothRecall: { operationId: string; finish(error: string | null): void } | null =
     null;
   let currentPresetId: string | null = null;
+  let presets: any[] = [];
+  let cameraReady = false;
+  let pendingId: string | null = null;
+  let recentId: string | null = null;
+  let visibleCurrentId: string | null = null;
+  function publish() {
+    publishPresets({ presets, cameraReady, pendingId, recentId, currentId: visibleCurrentId, request: latestRecall });
+  }
+  function clearRecent(request: number) {
+    if (signal.aborted || request !== latestRecall) return;
+    recentId = null;
+    publish();
+  }
   let manualSourceSignature = "";
 
   root.querySelector("#start")!.addEventListener("click", () => startBroadcast(), { signal });
@@ -288,7 +308,7 @@ export function mountBroadcaster(
   function renderPtzControls(state) {
     coordinatedRecall = state.ptz.coordinatedRecall === true;
     preview.setCoordinatedRecall(coordinatedRecall);
-    const cameraReady =
+    const ready =
       typeof state.cameraReady === "boolean"
         ? state.cameraReady
         : Boolean(
@@ -297,62 +317,27 @@ export function mountBroadcaster(
           );
     const signature = JSON.stringify([
       state.ptz.presets,
-      cameraReady,
+      ready,
       state.cameraControlSource || state.source,
     ]);
     if (signature === presetSignature) return;
     presetSignature = signature;
     latestRecall++;
-    ptzControls.innerHTML = "";
-    const groups = new Map();
-    for (const preset of state.ptz.presets) {
-      const group = preset.group || "Other";
-      if (!groups.has(group)) {
-        const section = document.createElement("section");
-        const heading = document.createElement("h3");
-        heading.textContent = group;
-        const controls = document.createElement("div");
-        controls.className = "controls";
-        section.append(heading, controls);
-        ptzControls.append(section);
-        groups.set(group, controls);
-      }
-      const button = document.createElement("button");
-      button.className = "button";
-      button.dataset.presetId = preset.id;
-      button.textContent = preset.name;
-      button.disabled = !cameraReady;
-      button.title = cameraReady
-        ? `Camera preset ${preset.ndiPreset}`
-        : "Camera control source is not configured";
-      button.addEventListener("click", () => recallPreset(button, preset.id, !!preset.position), {
-        signal,
-      });
-      button.addEventListener(
-        "animationend",
-        (event) => {
-          if (event.target === button && event.animationName.startsWith("preset-recent"))
-            button.classList.remove("preset-recent");
-        },
-        { signal },
-      );
-      groups.get(group).append(button);
-    }
+    pendingSmoothRecall?.finish(null);
+    presets = state.ptz.presets;
+    cameraReady = ready;
+    pendingId = recentId = null;
     renderCurrentPreset();
   }
 
-  async function recallPreset(button, presetId, hasPosition = false) {
+  async function recallPreset(presetId: string, hasPosition = false) {
     if (signal.aborted) return;
     const request = ++latestRecall;
     const smooth = hasPosition && coordinatedRecall;
     pendingSmoothRecall?.finish(null);
-    for (const other of ptzControls.querySelectorAll("button")) {
-      other.classList.remove("preset-pending", "preset-recent");
-      other.removeAttribute("aria-busy");
-      other.removeAttribute("aria-current");
-    }
-    button.classList.add("preset-pending");
-    button.setAttribute("aria-busy", "true");
+    pendingId = presetId;
+    recentId = visibleCurrentId = null;
+    publish();
     if (smooth) {
       const operationId = crypto.randomUUID();
       const finish = (error: string | null) => {
@@ -360,9 +345,8 @@ export function mountBroadcaster(
         clearTimeout(statusTimer);
         if (pendingSmoothRecall?.operationId !== operationId) return;
         pendingSmoothRecall = null;
-        if (signal.aborted || request !== latestRecall || !ptzControls.contains(button)) return;
-        button.classList.remove("preset-pending");
-        button.removeAttribute("aria-busy");
+        if (signal.aborted || request !== latestRecall) return;
+        pendingId = null;
         renderCurrentPreset();
         if (error) alert(error);
       };
@@ -405,26 +389,21 @@ export function mountBroadcaster(
     }
     try {
       await post("/api/ptz/recall", { presetId, mode: "native" }, "POST", false);
-      if (signal.aborted || request !== latestRecall || !ptzControls.contains(button)) return;
-      button.classList.remove("preset-pending");
-      button.removeAttribute("aria-busy");
-      // Restart the recent-request animation even when the same preset is tapped again.
-      void button.offsetWidth;
-      button.classList.add("preset-recent");
+      if (signal.aborted || request !== latestRecall) return;
+      pendingId = null;
+      recentId = presetId;
+      publish();
       refresh().catch(console.error);
     } catch {
       if (signal.aborted || request !== latestRecall) return;
-      button.classList.remove("preset-pending");
-      button.removeAttribute("aria-busy");
+      pendingId = null;
+      publish();
     }
   }
 
   function renderCurrentPreset() {
-    const presetId = ptzControls.querySelector(".preset-pending") ? null : currentPresetId;
-    for (const button of ptzControls.querySelectorAll("button")) {
-      if (button.dataset.presetId === presetId) button.setAttribute("aria-current", "true");
-      else button.removeAttribute("aria-current");
-    }
+    visibleCurrentId = pendingId ? null : currentPresetId;
+    publish();
   }
 
   /** Show last-known controls before making a network request. */
@@ -698,6 +677,7 @@ export function mountBroadcaster(
 
   return {
     recallPreset,
+    clearRecent,
     dispose() {
       if (signal.aborted) return;
       signalController.abort();
@@ -707,7 +687,6 @@ export function mountBroadcaster(
       pendingSmoothRecall?.finish(null);
       disposeManual?.();
       disposeFrame?.();
-      ptzControls.replaceChildren();
       if (unitDialog.open) unitDialog.close();
       if (diagnosticsDialog.open) diagnosticsDialog.close();
       delete document.documentElement.dataset.controlSessionReady;
