@@ -206,10 +206,12 @@ test("a reconnected event stream offers one refresh without waiting for polling"
   const initialCommit = await page.locator("#diag-ui-commit").textContent();
 
   await page.request.post("/fixture/worker-update");
-  await expect(refresh).toBeVisible({ timeout: 8000 }).catch(async (error) => {
-    console.log("Worker update diagnostics:", await workerDiagnostics(page));
-    throw error;
-  });
+  await expect(refresh)
+    .toBeVisible({ timeout: 8000 })
+    .catch(async (error) => {
+      console.log("Worker update diagnostics:", await workerDiagnostics(page));
+      throw error;
+    });
   await expect(page.locator("#diag-ui-commit")).toHaveText(initialCommit);
   await refresh.click();
   await expect(page.locator("#diag-ui-commit")).not.toHaveText(initialCommit);
