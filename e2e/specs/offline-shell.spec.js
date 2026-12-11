@@ -146,6 +146,11 @@ test("fallback polling offers an operator-controlled refresh", async ({ page }) 
   await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
   await expect(refresh).toBeVisible();
   await expect(page.locator("#app-revision")).toHaveText(initialCommit);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state),
+    )
+    .toBe("installed");
   await refresh.click();
   await expect(page.locator("#app-revision")).not.toHaveText(initialCommit);
   await expect(refresh).toBeHidden();
