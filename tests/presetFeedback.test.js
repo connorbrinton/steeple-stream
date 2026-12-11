@@ -53,10 +53,22 @@ function harness() {
   context.publishPresets = (value) => {
     snapshot = value;
   };
-  const controller = vm.runInContext("mountBroadcaster(document, preview, publishPresets)", context);
+  const controller = vm.runInContext(
+    "mountBroadcaster(document, preview, publishPresets)",
+    context,
+  );
   context.recallPreset = controller.recallPreset;
   const resolve = (index) => requests[index].resolve({ ok: true, json: async () => ({}) });
-  return { context, snapshot: () => snapshot, requests, resolve, alerts, controller, intervals, cleanup };
+  return {
+    context,
+    snapshot: () => snapshot,
+    requests,
+    resolve,
+    alerts,
+    controller,
+    intervals,
+    cleanup,
+  };
 }
 
 test("pending feedback ends at command response, without waiting for state refresh", async () => {
