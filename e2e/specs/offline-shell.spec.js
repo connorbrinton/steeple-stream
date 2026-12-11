@@ -117,11 +117,12 @@ async function workerDiagnostics(page) {
       if (!controller) return resolve(null);
       const channel = new MessageChannel();
       const timer = setTimeout(() => resolve("timeout"), 2000);
-      channel.port1.onmessage = (event) => {
+      channel.port1.addEventListener("message", (event) => {
         clearTimeout(timer);
         channel.port1.close();
         resolve(event.data.commit);
-      };
+      });
+      channel.port1.start();
       controller.postMessage({ type: "GET_VERSION" }, [channel.port2]);
     });
     return {
