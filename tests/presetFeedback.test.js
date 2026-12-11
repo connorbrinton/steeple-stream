@@ -73,7 +73,8 @@ function harness() {
     .replace("async function refresh() {", "async function originalRefresh() {");
   vm.runInContext(script, context);
   context.refresh = async () => {};
-  const controller = vm.runInContext("mountBroadcaster()", context);
+  context.preview = { updateState() {}, updateHealth() {}, setCoordinatedRecall() {} };
+  const controller = vm.runInContext("mountBroadcaster(document, preview)", context);
   context.recallPreset = controller.recallPreset;
   const resolve = (index) => requests[index].resolve({ ok: true, json: async () => ({}) });
   return { context, buttons, requests, resolve, alerts, controller, intervals, cleanup };

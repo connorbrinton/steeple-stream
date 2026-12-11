@@ -103,7 +103,7 @@ for (const clickPlay of [true, false]) {
           .first()
           .evaluate((video) => video.muted),
       ).toBe(true);
-      expect(await page.evaluate(() => window.SteepleEarlyPlay.requested)).toBe(clickPlay);
+      if (clickPlay) expect(await page.evaluate(() => window.previewUserActivated)).toBe(true);
       if (!clickPlay) {
         expect(await page.evaluate(() => window.blockedPlayerStyles)).toEqual([]);
         const preview = page.locator("#admin-preview");

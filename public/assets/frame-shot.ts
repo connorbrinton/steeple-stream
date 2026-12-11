@@ -78,6 +78,8 @@ async function request(options?: RequestInit) {
 }
 
 export function installFrameShot(preview: HTMLElement, csrf: () => string) {
+  const listeners = new AbortController();
+  const { signal } = listeners;
   const open = document.querySelector<HTMLButtonElement>("#frame-shot-open")!;
   const dialog = document.querySelector<HTMLDialogElement>("#frame-shot-dialog")!;
   const stage = dialog.querySelector<HTMLElement>(".frame-shot-stage")!;
@@ -196,80 +198,94 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   }
 
-  open.addEventListener("click", async () => {
-    if (submitting) return;
-    moveStatus.hidden = true;
-    const video = Array.from(preview.querySelectorAll("video")).find(
-      (candidate) => candidate.readyState >= 2 && candidate.getBoundingClientRect().width > 0,
-    );
-    if (!video) {
-      alert("Play the camera preview before framing a shot.");
-      return;
-    }
-    window.dispatchEvent(new Event("camera-framing-open"));
-    dialog.showModal();
-    status.textContent = "Reading camera position…";
-    const controller = new AbortController();
-    reading = controller;
-    try {
-      const data = await request({
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
-      });
-      if (!dialog.open || controller.signal.aborted) return;
-      shot = data;
-      projection = new FramingProjection(data.calibration);
-      target = { ...data.pose };
-      image.width = video.videoWidth;
-      image.height = video.videoHeight;
-      stage.style.aspectRatio = `${image.width} / ${image.height}`;
-      image.getContext("2d")!.drawImage(video, 0, 0);
-      image.hidden = grid.hidden = false;
-      status.textContent = "";
-      render();
-      const background = new Image();
-      background.addEventListener(
-        "load",
-        () => {
-          if (!dialog.open || controller.signal.aborted) return;
-          panorama ??= createFramePanorama(panoramaCanvas);
-          panoramaReady = panorama?.load(background) ?? false;
-          panoramaCanvas.hidden = !panoramaReady;
-          render();
-        },
-        { once: true },
+  open.addEventListener(
+    "click",
+    async () => {
+      if (submitting) return;
+      moveStatus.hidden = true;
+      const video = Array.from(preview.querySelectorAll("video")).find(
+        (candidate) => candidate.readyState >= 2 && candidate.getBoundingClientRect().width > 0,
       );
-      background.src = "/api/ptz/frame/panorama";
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      status.textContent =
-        error instanceof Error ? error.message : "Could not read camera position.";
-    }
-  });
-
-  stage.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || pointers.size >= 2) return;
-    stage.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, stagePoint(event));
-  });
-  stage.addEventListener("pointermove", (event) => {
-    const prior = pointers.get(event.pointerId);
-    if (!prior) return;
-    const next = stagePoint(event);
-    const other = Array.from(pointers).find(([id]) => id !== event.pointerId)?.[1];
-    pointers.set(event.pointerId, next);
-    if (!other) adjust(prior, next);
-    else {
-      const before = Math.hypot(prior.x - other.x, prior.y - other.y);
-      const after = Math.hypot(next.x - other.x, next.y - other.y);
-      if (before >= 8 && after >= 8)
-        adjust(
-          { x: (prior.x + other.x) / 2, y: (prior.y + other.y) / 2 },
-          { x: (next.x + other.x) / 2, y: (next.y + other.y) / 2 },
-          after / before,
+      if (!video) {
+        alert("Play the camera preview before framing a shot.");
+        return;
+      }
+      window.dispatchEvent(new Event("camera-framing-open"));
+      dialog.showModal();
+      status.textContent = "Reading camera position…";
+      const controller = new AbortController();
+      reading = controller;
+      try {
+        const data = await request({
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        });
+        if (!dialog.open || controller.signal.aborted) return;
+        shot = data;
+        projection = new FramingProjection(data.calibration);
+        target = { ...data.pose };
+        image.width = video.videoWidth;
+        image.height = video.videoHeight;
+        stage.style.aspectRatio = `${image.width} / ${image.height}`;
+        image.getContext("2d")!.drawImage(video, 0, 0);
+        image.hidden = grid.hidden = false;
+        status.textContent = "";
+        render();
+        const background = new Image();
+        background.addEventListener(
+          "load",
+          () => {
+            if (!dialog.open || controller.signal.aborted) return;
+            panorama ??= createFramePanorama(panoramaCanvas);
+            panoramaReady = panorama?.load(background) ?? false;
+            panoramaCanvas.hidden = !panoramaReady;
+            render();
+          },
+          { once: true },
         );
-    }
+        background.src = "/api/ptz/frame/panorama";
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        status.textContent =
+          error instanceof Error ? error.message : "Could not read camera position.";
+      }
+    },
+    { signal },
+  );
+
+  stage.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button !== 0 || pointers.size >= 2) return;
+      stage.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, stagePoint(event));
+    },
+    { signal },
+  );
+  stage.addEventListener(
+    "pointermove",
+    (event) => {
+      const prior = pointers.get(event.pointerId);
+      if (!prior) return;
+      const next = stagePoint(event);
+      const other = Array.from(pointers).find(([id]) => id !== event.pointerId)?.[1];
+      pointers.set(event.pointerId, next);
+      if (!other) adjust(prior, next);
+      else {
+        const before = Math.hypot(prior.x - other.x, prior.y - other.y);
+        const after = Math.hypot(next.x - other.x, next.y - other.y);
+        if (before >= 8 && after >= 8)
+          adjust(
+            { x: (prior.x + other.x) / 2, y: (prior.y + other.y) / 2 },
+            { x: (next.x + other.x) / 2, y: (next.y + other.y) / 2 },
+            after / before,
+          );
+      }
+    },
+    { signal },
+  );
+  stage.addEventListener("lostpointercapture", (event) => pointers.delete(event.pointerId), {
+    signal,
   });
-  stage.addEventListener("lostpointercapture", (event) => pointers.delete(event.pointerId));
   stage.addEventListener(
     "wheel",
     (event) => {
@@ -277,73 +293,86 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       const point = stagePoint(event);
       adjust(point, point, Math.exp(-clamp(event.deltaY, -100, 100) * 0.004));
     },
-    { passive: false },
+    { passive: false, signal },
   );
-  stage.addEventListener("keydown", (event) => {
-    const movement: Record<string, [number, number, number?]> = {
-      ArrowLeft: [24, 0],
-      ArrowRight: [-24, 0],
-      ArrowUp: [0, 24],
-      ArrowDown: [0, -24],
-      "+": [0, 0, 1.15],
-      "=": [0, 0, 1.15],
-      "-": [0, 0, 1 / 1.15],
-    };
-    const input = movement[event.key];
-    if (input) {
-      event.preventDefault();
-      const center = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
-      adjust(center, { x: center.x + input[0], y: center.y + input[1] }, input[2]);
-    }
-  });
+  stage.addEventListener(
+    "keydown",
+    (event) => {
+      const movement: Record<string, [number, number, number?]> = {
+        ArrowLeft: [24, 0],
+        ArrowRight: [-24, 0],
+        ArrowUp: [0, 24],
+        ArrowDown: [0, -24],
+        "+": [0, 0, 1.15],
+        "=": [0, 0, 1.15],
+        "-": [0, 0, 1 / 1.15],
+      };
+      const input = movement[event.key];
+      if (input) {
+        event.preventDefault();
+        const center = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+        adjust(center, { x: center.x + input[0], y: center.y + input[1] }, input[2]);
+      }
+    },
+    { signal },
+  );
   const observer = new ResizeObserver(render);
   observer.observe(stage);
 
-  cancel.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => {
-    clearTimeout(limitToastTimer);
-    status.textContent = "";
-    reading?.abort();
-    reading = undefined;
-    shot = undefined;
-    pointers.clear();
-    panoramaReady = false;
-    image.hidden = grid.hidden = panoramaCanvas.hidden = true;
-    confirm.disabled = true;
-    open.focus();
-  });
+  cancel.addEventListener("click", () => dialog.close(), { signal });
+  dialog.addEventListener(
+    "close",
+    () => {
+      clearTimeout(limitToastTimer);
+      status.textContent = "";
+      reading?.abort();
+      reading = undefined;
+      shot = undefined;
+      pointers.clear();
+      panoramaReady = false;
+      image.hidden = grid.hidden = panoramaCanvas.hidden = true;
+      confirm.disabled = true;
+      open.focus();
+    },
+    { signal },
+  );
   const sourceChanged = () => {
     if (dialog.open && !submitting) dialog.close();
   };
-  window.addEventListener("camera-source-changed", sourceChanged);
-  confirm.addEventListener("click", async () => {
-    if (!shot || submitting) return;
-    submitting = open.disabled = true;
-    const start = shot.pose;
-    const rounded = {
-      pan: Math.round(target.pan),
-      tilt: Math.round(target.tilt),
-      zoom: Math.round(target.zoom),
-    };
-    dialog.close();
-    moveStatus.textContent = "Moving camera…";
-    moveStatus.hidden = false;
-    try {
-      await request({
-        method: "POST",
-        headers: { "content-type": "application/json", "x-steeple-csrf": csrf() },
-        body: JSON.stringify({ start, target: rounded }),
-        signal: AbortSignal.timeout(16000),
-      });
-      moveStatus.hidden = true;
-    } catch (error) {
-      moveStatus.textContent =
-        error instanceof Error ? error.message : "Check the preview before trying again.";
-    } finally {
-      submitting = open.disabled = false;
-    }
-  });
+  window.addEventListener("camera-source-changed", sourceChanged, { signal });
+  confirm.addEventListener(
+    "click",
+    async () => {
+      if (!shot || submitting) return;
+      submitting = open.disabled = true;
+      const start = shot.pose;
+      const rounded = {
+        pan: Math.round(target.pan),
+        tilt: Math.round(target.tilt),
+        zoom: Math.round(target.zoom),
+      };
+      dialog.close();
+      moveStatus.textContent = "Moving camera…";
+      moveStatus.hidden = false;
+      try {
+        await request({
+          method: "POST",
+          headers: { "content-type": "application/json", "x-steeple-csrf": csrf() },
+          body: JSON.stringify({ start, target: rounded }),
+          signal: AbortSignal.timeout(16000),
+        });
+        moveStatus.hidden = true;
+      } catch (error) {
+        moveStatus.textContent =
+          error instanceof Error ? error.message : "Check the preview before trying again.";
+      } finally {
+        submitting = open.disabled = false;
+      }
+    },
+    { signal },
+  );
   return () => {
+    listeners.abort();
     observer.disconnect();
     reading?.abort();
     clearTimeout(limitToastTimer);

@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { getUpdateAvailable, subscribeToUpdates } from "../../public/assets/application-updates.ts";
 import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
-import { installEarlyPlay } from "../../public/assets/early-play.ts";
+import { CameraPreview, type CameraPreviewController } from "./CameraPreview.tsx";
 import { installPreviewScrollFallback } from "../../public/assets/preview-scroll.ts";
 
 // This markup is owned by the broadcaster controller, not React. Recreate it
@@ -19,39 +20,7 @@ const markup = `
         </button>
       </header>
       <section class="layout admin-grid broadcaster-layout">
-        <div class="preview-anchor">
-          <div class="panel preview-panel" aria-label="Live camera preview">
-            <div class="video-frame admin-preview" id="admin-preview">
-              <video
-                class="preview-preplay-video"
-                muted
-                disablepictureinpicture
-                playsinline
-                preload="none"
-                aria-hidden="true"
-              ></video>
-              <div class="slate">
-                <div>
-                  <h1>Broadcast Offline</h1>
-                  <p>No stream is currently active.</p>
-                </div>
-              </div>
-            </div>
-            <div class="frame-shot-preview-controls">
-              <button class="button compact" id="frame-shot-open" type="button" hidden>
-                Reframe Shot
-              </button>
-              <span id="frame-shot-move-status" role="status" hidden></span>
-            </div>
-            <div class="preview-start" id="preview-start">
-              <span class="preview-spinner" role="status" aria-label="Loading camera preview"></span>
-              <button id="preview-play" type="button" aria-label="Play camera preview" hidden>
-                <span aria-hidden="true"></span>
-              </button>
-            </div>
-            <div class="preview-connection-status" id="preview-connection-status" hidden></div>
-          </div>
-        </div>
+        <div class="preview-anchor"></div>
         <div class="preview-reserve" aria-hidden="true"></div>
 
         <div class="panel operator-panel">
@@ -167,12 +136,21 @@ const markup = `
 `;
 
 export function BroadcasterPage() {
-  const host = useRef<HTMLDivElement>(null);
   const { channelId } = useParams();
+  return <BroadcasterShell key={channelId} />;
+}
+
+function BroadcasterShell() {
+  const host = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const root = host.current;
-    if (!root) return;
+    const root = host.current!;
     root.innerHTML = markup;
+    setAnchor(root.querySelector<HTMLElement>(".preview-anchor")!);
+  }, []);
+
+  const mount = useCallback((preview: CameraPreviewController) => {
+    const root = host.current!;
     const refreshButton = root.querySelector<HTMLButtonElement>("#refresh-update")!;
     const updateRefreshButton = () => {
       refreshButton.hidden = !getUpdateAvailable();
@@ -181,17 +159,20 @@ export function BroadcasterPage() {
     refreshButton.addEventListener("click", reload);
     const unsubscribe = subscribeToUpdates(updateRefreshButton);
     updateRefreshButton();
-    const disposeEarlyPlay = installEarlyPlay(root);
-    const controller = mountBroadcaster(root);
+    const controller = mountBroadcaster(root, preview);
     const disposeScroll = installPreviewScrollFallback();
     return () => {
       unsubscribe();
       refreshButton.removeEventListener("click", reload);
       controller.dispose();
       disposeScroll?.();
-      disposeEarlyPlay?.();
-      root.replaceChildren();
     };
-  }, [channelId]);
-  return <div ref={host} />;
+  }, []);
+
+  return (
+    <>
+      <div ref={host} />
+      {anchor && createPortal(<CameraPreview mount={mount} />, anchor)}
+    </>
+  );
 }
