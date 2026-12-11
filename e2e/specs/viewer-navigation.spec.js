@@ -31,11 +31,12 @@ test("broadcaster mounts and disposes across client-side navigation", async ({ p
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Watch a meeting" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-control-session-ready", "true");
-  expect(await page.evaluate(() => window.SteepleEarlyPlay)).toBeUndefined();
+  await expect(page.locator("#admin-preview")).toHaveCount(0);
   expect(await page.evaluate(() => window.spaNavigationMarker)).toBe(true);
   await expect(link).toHaveAttribute("href", "/broadcasts/stakecenter/broadcaster");
   await link.click();
   await expect(page.getByRole("group", { name: "Pan and tilt joystick" })).toHaveCount(1);
+  await expect(page.locator("#admin-preview")).toHaveCount(1);
   await expect(page.locator("html")).toHaveAttribute("data-control-session-ready", "true");
   expect(await page.evaluate(() => window.spaNavigationMarker)).toBe(true);
 });
