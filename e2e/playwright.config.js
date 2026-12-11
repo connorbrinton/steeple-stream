@@ -21,8 +21,6 @@ export default defineConfig({
       name: "chromium",
       use: {
         browserName: "chromium",
-        // Exercise the full browser rather than the legacy headless shell.
-        channel: "chromium",
         launchOptions: {
           args: ["--autoplay-policy=no-user-gesture-required"],
         },
