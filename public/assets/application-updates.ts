@@ -100,6 +100,7 @@ export function checkForApplicationUpdate() {
     .catch(console.warn)
     .finally(() => {
       checking = undefined;
+      registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
       void readActiveRevision();
       if (checkQueued) {
         checkQueued = false;
