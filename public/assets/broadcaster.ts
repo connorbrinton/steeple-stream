@@ -17,31 +17,14 @@ function isUnitSelection(
   return payload.code === "unit-selection-required" && Array.isArray(payload.units);
 }
 
-function previewStreamKey(ingest) {
-  if (!ingest) return "ingest:unknown";
-  return JSON.stringify({
-    status: ingest.status || null,
-    ready: Boolean(ingest.ready),
-    startedAt: ingest.startedAt || null,
-    sourceName: ingest.sourceName || null,
-    error: ingest.lastError?.message || null,
-  });
-}
-
-function loadHlsScript(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (window.Hls) return resolve();
-    const script = document.createElement("script");
-    script.src = "/vendor/hls.min.js";
-    script.addEventListener("load", () => resolve(), { once: true });
-    script.addEventListener("error", () => reject(new Error("Could not load HLS preview")), {
-      once: true,
-    });
-    document.head.append(script);
-  });
-}
-
-export function mountBroadcaster(root: ParentNode = document) {
+export function mountBroadcaster(
+  root: ParentNode,
+  preview: {
+    updateState(state: unknown): void;
+    updateHealth(ingest: unknown): void;
+    setCoordinatedRecall(enabled: boolean): void;
+  },
+) {
   const signalController = new AbortController();
   const { signal } = signalController;
   const requestSignal = (ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
@@ -57,8 +40,6 @@ export function mountBroadcaster(root: ParentNode = document) {
   const broadcastControlsGroup = root.querySelector("#broadcast-controls-group")!;
   const ptzControls = root.querySelector("#ptz-controls")!;
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
-  const reframeShot = root.querySelector<HTMLButtonElement>("#frame-shot-open")!;
-  const previewTransport = root.querySelector<HTMLElement>("#preview-connection-status")!;
   const unitDialog = root.querySelector<HTMLDialogElement>("#unit-dialog")!;
   const unitDialogOptions = root.querySelector("#unit-dialog-options")!;
   const rtmpsServer = root.querySelector<HTMLInputElement>("#rtmps-server")!;
@@ -123,18 +104,12 @@ export function mountBroadcaster(root: ParentNode = document) {
     { signal },
   );
 
-  let latestHealth: { ingest?: unknown } | null = null;
-  let latestState: unknown = null;
-  let latestPreviewSignature = "";
   let csrfToken = "";
   let sessionReady = false;
   let sessionPending = false;
   let connectionGeneration = 0;
   let refreshing = false;
   let signInPending = false;
-  let previewRequested = false;
-  let previewPlaying = false;
-  let previewAssets: Promise<void> | null = null;
   const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
   let presetSignature = "";
   let latestRecall = 0;
@@ -254,8 +229,7 @@ export function mountBroadcaster(root: ParentNode = document) {
         })
         .then((healthState) => {
           if (signal.aborted || generation !== connectionGeneration) return;
-          latestHealth = healthState;
-          if (previewRequested && window.SteeplePlayer && latestState) renderPreview(latestState);
+          preview.updateHealth(healthState.ingest);
         })
         .catch(console.error);
     } finally {
@@ -271,7 +245,6 @@ export function mountBroadcaster(root: ParentNode = document) {
     if (manualSourceSignature && controlSource !== manualSourceSignature)
       window.dispatchEvent(new Event("camera-source-changed"));
     manualSourceSignature = controlSource;
-    latestState = state;
     const broadcast = state.broadcast;
     const capabilities = state.capabilities || {};
     broadcastControlsGroup.hidden = !capabilities.broadcastControls;
@@ -288,11 +261,7 @@ export function mountBroadcaster(root: ParentNode = document) {
       : "";
     root.querySelector("#chapel")!.classList.toggle("active", broadcast.mode === "chapel");
     root.querySelector("#sacrament")!.classList.toggle("active", broadcast.mode === "sacrament");
-    if (previewRequested && window.SteeplePlayer) renderPreview(state);
-    else if (!previewRequested) {
-      const playback = broadcast.playback || state.preview;
-      if (playback?.hlsUrl || playback?.webrtcUrl) requestPreview();
-    }
+    preview.updateState(state);
     renderPtzControls(state);
     try {
       localStorage.setItem(
@@ -318,7 +287,7 @@ export function mountBroadcaster(root: ParentNode = document) {
   let coordinatedRecall = false;
   function renderPtzControls(state) {
     coordinatedRecall = state.ptz.coordinatedRecall === true;
-    reframeShot.hidden = !coordinatedRecall || !previewPlaying;
+    preview.setCoordinatedRecall(coordinatedRecall);
     const cameraReady =
       typeof state.cameraReady === "boolean"
         ? state.cameraReady
@@ -458,110 +427,6 @@ export function mountBroadcaster(root: ParentNode = document) {
     }
   }
 
-  function setPreviewPlaying(playing: boolean) {
-    if (signal.aborted) return;
-    previewPlaying = playing;
-    reframeShot.hidden = !coordinatedRecall || !playing;
-    if (playing) window.SteepleEarlyPlay?.playing();
-  }
-
-  for (const event of ["playing", "emptied", "ended", "error"]) {
-    adminPreview.addEventListener(
-      event,
-      (update) => {
-        const video = update.target;
-        if (!(video instanceof HTMLVideoElement) || video.classList.contains("webrtc-prewarm"))
-          return;
-        if (event === "emptied" && adminPreview.querySelector(".webrtc-prewarm-visible")) return;
-        setPreviewPlaying(event === "playing");
-      },
-      { capture: true, signal },
-    );
-  }
-
-  function showPreviewTransport({ transport }: { transport: string }) {
-    if (signal.aborted) return;
-    const label = transport === "hls" ? "HLS" : transport.startsWith("webrtc-") ? "WebRTC" : "";
-    previewTransport.textContent = label;
-    previewTransport.hidden = !label;
-  }
-
-  function renderPreview(state) {
-    if (signal.aborted) return;
-    if (window.SteeplePlayer.renderPreviewStatus(adminPreview, state.source)) {
-      setPreviewPlaying(false);
-      showPreviewTransport({ transport: "unavailable" });
-      window.SteepleEarlyPlay?.playing();
-      return;
-    }
-    const broadcast = state.broadcast;
-    const playback = broadcast.playback || state.preview;
-    const hlsUrl = playback?.hlsUrl;
-    const webrtcUrl = playback?.webrtcUrl;
-    const streamKey = previewStreamKey(latestHealth?.ingest);
-    if (latestPreviewSignature !== streamKey) {
-      showPreviewTransport({ transport: "connecting" });
-      if (!previewPlaying) window.SteepleEarlyPlay?.waiting();
-    }
-    latestPreviewSignature = streamKey;
-    if (hlsUrl && webrtcUrl) {
-      window.SteeplePlayer.renderHybridLive(adminPreview, playback, {
-        autoplay: true,
-        startMuted: true,
-        liveOnly: true,
-        onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
-        controls: false,
-        timeline: false,
-        timeoutMs: 4000,
-        streamKey,
-        onTransport: showPreviewTransport,
-      });
-      return;
-    }
-    if (webrtcUrl) {
-      window.SteeplePlayer.renderWebRtc(adminPreview, webrtcUrl, {
-        autoplay: true,
-        startMuted: true,
-        liveOnly: true,
-        onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
-        controls: false,
-        timeoutMs: 4000,
-        streamKey,
-        retry: true,
-        onTransport: showPreviewTransport,
-      }).catch(() => {
-        if (signal.aborted) return;
-        setPreviewPlaying(false);
-        window.SteeplePlayer.renderSlate(
-          adminPreview,
-          "Preview Waiting",
-          "No playable stream is available yet.",
-        );
-      });
-      return;
-    }
-    if (hlsUrl) {
-      window.SteeplePlayer.renderHls(adminPreview, hlsUrl, {
-        autoplay: true,
-        startMuted: true,
-        liveOnly: true,
-        onAutoplayBlocked: () => window.SteepleEarlyPlay?.blocked(),
-        controls: false,
-        streamKey,
-        onTransport: showPreviewTransport,
-      });
-      return;
-    }
-    setPreviewPlaying(false);
-    showPreviewTransport({ transport: "unavailable" });
-    window.SteepleEarlyPlay?.playing();
-    window.SteeplePlayer.renderSlate(
-      adminPreview,
-      "Preview Unavailable",
-      "No local preview URL is configured.",
-    );
-  }
-
   /** Show last-known controls before making a network request. */
   function restorePresets() {
     try {
@@ -574,33 +439,6 @@ export function mountBroadcaster(root: ParentNode = document) {
     } catch {
       // An absent or invalid snapshot should not interfere with startup.
     }
-  }
-
-  function loadPreview(): Promise<void> {
-    previewAssets ??= (async () => {
-      await Promise.all([import("../../tools/player-ui/index.ts"), loadHlsScript()]);
-      await import("./player.ts");
-    })().catch((error) => {
-      previewAssets = null;
-      throw error;
-    });
-    return previewAssets;
-  }
-
-  function requestPreview() {
-    if (signal.aborted) return;
-    previewRequested = true;
-    window.SteepleEarlyPlay?.waiting();
-    void loadPreview()
-      .then(() => {
-        if (!signal.aborted && latestState) renderPreview(latestState);
-      })
-      .catch((error) => {
-        if (signal.aborted) return;
-        previewRequested = false;
-        window.SteepleEarlyPlay?.waiting();
-        console.error(error);
-      });
   }
 
   /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
@@ -679,15 +517,7 @@ export function mountBroadcaster(root: ParentNode = document) {
         (event) => {
           if (!sessionReady) return;
           const healthState = JSON.parse(event.data);
-          latestHealth = healthState;
-          if (
-            previewRequested &&
-            window.SteeplePlayer &&
-            latestState &&
-            previewStreamKey(healthState.ingest) !== latestPreviewSignature
-          ) {
-            renderPreview(latestState);
-          }
+          preview.updateHealth(healthState.ingest);
         },
         { signal },
       );
@@ -794,18 +624,6 @@ export function mountBroadcaster(root: ParentNode = document) {
     }
   }
 
-  const previewPanel = previewTransport.closest<HTMLElement>(".preview-panel")!;
-  let previewInfoTimer: ReturnType<typeof setTimeout>;
-  const hidePreviewInfo = () => previewPanel.classList.remove("show-preview-info");
-  const showPreviewInfo = () => {
-    previewPanel.classList.add("show-preview-info");
-    clearTimeout(previewInfoTimer);
-    previewInfoTimer = setTimeout(hidePreviewInfo, 3000);
-  };
-  previewPanel.addEventListener("pointerenter", showPreviewInfo, { signal });
-  previewPanel.addEventListener("pointermove", showPreviewInfo, { signal });
-  previewPanel.addEventListener("pointerdown", showPreviewInfo, { signal });
-
   diagnosticsOpen.addEventListener(
     "click",
     () => {
@@ -886,11 +704,9 @@ export function mountBroadcaster(root: ParentNode = document) {
       unsubscribeConnection();
       eventStream?.close();
       for (const timer of intervals) clearInterval(timer);
-      clearTimeout(previewInfoTimer);
       pendingSmoothRecall?.finish(null);
       disposeManual?.();
       disposeFrame?.();
-      window.SteeplePlayer?.destroy(adminPreview);
       ptzControls.replaceChildren();
       if (unitDialog.open) unitDialog.close();
       if (diagnosticsDialog.open) diagnosticsDialog.close();
