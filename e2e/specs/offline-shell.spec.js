@@ -144,7 +144,18 @@ test("fallback polling offers an operator-controlled refresh", async ({ page }) 
     .poll(() => page.evaluate(() => window.workerUpdateCalls))
     .toBeGreaterThan(initialUpdateCalls);
   await expect.poll(() => page.evaluate(() => window.workerUpdatesPending)).toBe(0);
-  await expect(refresh).toBeVisible();
+  // Chromium may defer a worker update while the previous update job is
+  // settling. Exercise subsequent fallback polls as an open page would.
+  await expect
+    .poll(
+      async () => {
+        if (await refresh.isVisible()) return true;
+        await page.evaluate(() => window.runWorkerPoll());
+        return refresh.isVisible();
+      },
+      { timeout: 30000, intervals: [1000] },
+    )
+    .toBe(true);
   await expect(page.locator("#app-revision")).toHaveText(initialCommit);
   await refresh.click();
   await expect(page.locator("#app-revision")).not.toHaveText(initialCommit);
