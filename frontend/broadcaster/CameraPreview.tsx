@@ -91,9 +91,9 @@ export function CameraPreview({
       );
     }
 
-    function showPreviewTransport({ transport }: { transport: string }) {
+    function showPreviewTransport({ transport: mode }: { transport: string }) {
       if (signal.aborted) return;
-      setTransport(transport === "hls" ? "HLS" : transport.startsWith("webrtc-") ? "WebRTC" : "");
+      setTransport(mode === "hls" ? "HLS" : mode.startsWith("webrtc-") ? "WebRTC" : "");
     }
 
     function renderPreview(state) {
