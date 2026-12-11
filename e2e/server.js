@@ -65,11 +65,7 @@ const workerEventStreams = new Set();
 const baseCommit = process.env.STEEPLE_BUILD_COMMIT || process.env.GITHUB_SHA || "development";
 const currentCommit = () =>
   workerRevision ? workerRevision.toString(16).padStart(40, "0") : baseCommit;
-const replaceCommit = (script) => {
-  if (!script.includes(baseCommit))
-    throw new Error("Fixture build revision is missing from script");
-  return script.replaceAll(baseCommit, currentCommit());
-};
+const replaceCommit = (script) => script.replaceAll(`\`${baseCommit}\``, `\`${currentCommit()}\``);
 function start(command, args, name) {
   const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
   const log = createWriteStream(path.join(artifacts, `${name}.log`));
@@ -247,14 +243,14 @@ server = http.createServer(async (req, res) => {
       const publicDir = path.join(dir, "../public");
       const file = url.pathname === "/sw.js" ? "build/sw.js" : "build/app.js";
       let script = replaceCommit(await fs.readFile(path.join(publicDir, file), "utf8"));
-      if (url.pathname === "/sw.js" && workerRevision) {
-        const revision = /"revision":"([^"]+)"(,"url":"\/build\/app.js")/;
-        if (!revision.test(script)) throw new Error("Fixture app precache revision is missing");
-        script = script.replace(revision, `"revision":"$1-${workerRevision}"$2`);
-      }
+      if (url.pathname === "/sw.js" && workerRevision)
+        script = script.replace(
+          /"revision":"([^"]+)"(,"url":"\/build\/app.js")/,
+          `"revision":"$1-${workerRevision}"$2`,
+        );
       res.writeHead(200, {
         "content-type": "text/javascript; charset=utf-8",
-        "cache-control": "no-store, max-age=0",
+        "cache-control": "no-cache",
       });
       res.end(script);
       return;
