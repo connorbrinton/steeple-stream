@@ -129,7 +129,14 @@ export function mountBroadcaster(
   let recentId: string | null = null;
   let visibleCurrentId: string | null = null;
   function publish() {
-    publishPresets({ presets, cameraReady, pendingId, recentId, currentId: visibleCurrentId, request: latestRecall });
+    publishPresets({
+      presets,
+      cameraReady,
+      pendingId,
+      recentId,
+      currentId: visibleCurrentId,
+      request: latestRecall,
+    });
   }
   function clearRecent(request: number) {
     if (signal.aborted || request !== latestRecall) return;
