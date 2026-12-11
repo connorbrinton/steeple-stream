@@ -109,6 +109,31 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
   await expect(page.locator("#diagnostics-dialog")).toBeHidden();
 });
 
+async function workerDiagnostics(page) {
+  return page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const controller = navigator.serviceWorker.controller;
+    const commit = await new Promise((resolve) => {
+      if (!controller) return resolve(null);
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => resolve("timeout"), 2000);
+      channel.port1.onmessage = (event) => {
+        clearTimeout(timer);
+        channel.port1.close();
+        resolve(event.data.commit);
+      };
+      controller.postMessage({ type: "GET_VERSION" }, [channel.port2]);
+    });
+    return {
+      commit,
+      active: registration?.active?.state,
+      waiting: registration?.waiting?.state,
+      installing: registration?.installing?.state,
+      server: await fetch("/api/version").then((response) => response.json()),
+    };
+  });
+}
+
 test("fallback polling offers an operator-controlled refresh", async ({ page }) => {
   // Capture the fallback timer so the test can exercise polling without
   // advancing unrelated network, service worker, or media timers.
@@ -155,7 +180,11 @@ test("fallback polling offers an operator-controlled refresh", async ({ page }) 
       },
       { timeout: 30000, intervals: [1000] },
     )
-    .toBe(true);
+    .toBe(true)
+    .catch(async (error) => {
+      console.log("Worker update diagnostics:", await workerDiagnostics(page));
+      throw error;
+    });
   await expect(page.locator("#app-revision")).toHaveText(initialCommit);
   await refresh.click();
   await expect(page.locator("#app-revision")).not.toHaveText(initialCommit);
@@ -177,7 +206,10 @@ test("a reconnected event stream offers one refresh without waiting for polling"
   const initialCommit = await page.locator("#diag-ui-commit").textContent();
 
   await page.request.post("/fixture/worker-update");
-  await expect(refresh).toBeVisible({ timeout: 8000 });
+  await expect(refresh).toBeVisible({ timeout: 8000 }).catch(async (error) => {
+    console.log("Worker update diagnostics:", await workerDiagnostics(page));
+    throw error;
+  });
   await expect(page.locator("#diag-ui-commit")).toHaveText(initialCommit);
   await refresh.click();
   await expect(page.locator("#diag-ui-commit")).not.toHaveText(initialCommit);
