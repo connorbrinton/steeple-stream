@@ -79,10 +79,7 @@ async function readActiveRevision() {
   const request = ++controllerCheck;
   const revision = await workerCommit(controller);
   if (request !== controllerCheck || controller !== navigator.serviceWorker.controller) return;
-  // A worker can be temporarily busy during activation. Do not withdraw an
-  // already verified update merely because its version request timed out.
-  if (!/^[0-9a-f]{40}$/i.test(revision)) return;
-  const available = revision !== clientCommit;
+  const available = /^[0-9a-f]{40}$/i.test(revision) && revision !== clientCommit;
   if (available === updateAvailable) return;
   updateAvailable = available;
   for (const listener of listeners) listener();
@@ -100,7 +97,6 @@ export function checkForApplicationUpdate() {
     .catch(console.warn)
     .finally(() => {
       checking = undefined;
-      registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
       void readActiveRevision();
       if (checkQueued) {
         checkQueued = false;
@@ -120,10 +116,7 @@ export function startApplicationUpdates() {
       registration = installed;
       const activateWaiting = () => installed.waiting?.postMessage({ type: "SKIP_WAITING" });
       const watchInstaller = () => {
-        installed.installing?.addEventListener("statechange", () => {
-          activateWaiting();
-          void readActiveRevision();
-        });
+        installed.installing?.addEventListener("statechange", activateWaiting);
         activateWaiting();
       };
       installed.addEventListener("updatefound", watchInstaller);
