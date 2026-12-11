@@ -55,7 +55,9 @@ export function CameraPresets({
                       : "Camera control source is not configured"
                   }
                   aria-busy={pending || undefined}
-                  aria-current={!snapshot.pendingId && snapshot.currentId === preset.id ? true : undefined}
+                  aria-current={
+                    !snapshot.pendingId && snapshot.currentId === preset.id ? true : undefined
+                  }
                   onClick={() => recall(preset.id, Boolean(preset.position))}
                   onAnimationEnd={(event) => {
                     if (
