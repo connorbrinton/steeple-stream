@@ -78,6 +78,8 @@ async function request(options?: RequestInit) {
 }
 
 export function installFrameShot(preview: HTMLElement, csrf: () => string) {
+  const listeners = new AbortController();
+  const { signal } = listeners;
   const open = document.querySelector<HTMLButtonElement>("#frame-shot-open")!;
   const dialog = document.querySelector<HTMLDialogElement>("#frame-shot-dialog")!;
   const stage = dialog.querySelector<HTMLElement>(".frame-shot-stage")!;
@@ -244,13 +246,13 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       status.textContent =
         error instanceof Error ? error.message : "Could not read camera position.";
     }
-  });
+  }, { signal });
 
   stage.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || pointers.size >= 2) return;
     stage.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, stagePoint(event));
-  });
+  }, { signal });
   stage.addEventListener("pointermove", (event) => {
     const prior = pointers.get(event.pointerId);
     if (!prior) return;
@@ -268,8 +270,8 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
           after / before,
         );
     }
-  });
-  stage.addEventListener("lostpointercapture", (event) => pointers.delete(event.pointerId));
+  }, { signal });
+  stage.addEventListener("lostpointercapture", (event) => pointers.delete(event.pointerId), { signal });
   stage.addEventListener(
     "wheel",
     (event) => {
@@ -277,7 +279,7 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       const point = stagePoint(event);
       adjust(point, point, Math.exp(-clamp(event.deltaY, -100, 100) * 0.004));
     },
-    { passive: false },
+    { passive: false, signal },
   );
   stage.addEventListener("keydown", (event) => {
     const movement: Record<string, [number, number, number?]> = {
@@ -295,11 +297,11 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
       const center = { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
       adjust(center, { x: center.x + input[0], y: center.y + input[1] }, input[2]);
     }
-  });
+  }, { signal });
   const observer = new ResizeObserver(render);
   observer.observe(stage);
 
-  cancel.addEventListener("click", () => dialog.close());
+  cancel.addEventListener("click", () => dialog.close(), { signal });
   dialog.addEventListener("close", () => {
     clearTimeout(limitToastTimer);
     status.textContent = "";
@@ -311,11 +313,11 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
     image.hidden = grid.hidden = panoramaCanvas.hidden = true;
     confirm.disabled = true;
     open.focus();
-  });
+  }, { signal });
   const sourceChanged = () => {
     if (dialog.open && !submitting) dialog.close();
   };
-  window.addEventListener("camera-source-changed", sourceChanged);
+  window.addEventListener("camera-source-changed", sourceChanged, { signal });
   confirm.addEventListener("click", async () => {
     if (!shot || submitting) return;
     submitting = open.disabled = true;
@@ -342,8 +344,9 @@ export function installFrameShot(preview: HTMLElement, csrf: () => string) {
     } finally {
       submitting = open.disabled = false;
     }
-  });
+  }, { signal });
   return () => {
+    listeners.abort();
     observer.disconnect();
     reading?.abort();
     clearTimeout(limitToastTimer);
