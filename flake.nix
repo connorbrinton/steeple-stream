@@ -60,7 +60,7 @@
                 let name = builtins.baseNameOf sourcePath;
                 in !builtins.elem name [ ".git" "data" "node_modules" "result" ];
             };
-            npmDepsHash = "sha256-y85PKhJAAlwsSrwlnSYjwssCVpK9VqxAKmjM2MFbIHY=";
+            npmDepsHash = "sha256-CUwkMeRxANUaZdhart/X9cDJDkUFyb4C5XPk8qauzZU=";
             # Embed the exact flake revision in the built frontend and expose the
             # same revision to the running Node server.
             STEEPLE_BUILD_COMMIT = self.rev or (self.dirtyRev or "development");

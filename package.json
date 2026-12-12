@@ -27,6 +27,7 @@
     "rate-limiter-flexible": "^11.2.0"
   },
   "devDependencies": {
+    "@tanstack/react-query": "5.108.7",
     "@types/node": "22.20.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
@@ -39,7 +40,8 @@
     "typescript": "7.0.2",
     "vite": "8.3.0",
     "vite-plugin-pwa": "2.0.0",
-    "workbox-precaching": "^7.4.1"
+    "workbox-precaching": "^7.4.1",
+    "zustand": "5.1.0"
   },
   "engines": {
     "node": ">=22.12"
