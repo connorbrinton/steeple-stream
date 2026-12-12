@@ -1,0 +1,71 @@
+name: Auto-format PR
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-format-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Format trusted PR branch
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != github.event.repository.default_branch &&
+      github.event.pull_request.head.ref != github.event.pull_request.base.ref &&
+      github.event.pull_request.head.user.login == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - name: Format
+        run: npm run format
+      - name: Commit formatting and dispatch CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          git diff --quiet -- && exit 0
+
+          # Never edit the default/base branch or a branch that moved during formatting.
+          git check-ref-format "refs/heads/$HEAD_BRANCH"
+          test "$HEAD_BRANCH" != "$DEFAULT_BRANCH"
+          test "$HEAD_BRANCH" != "$BASE_BRANCH"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha')
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "PR head changed; let the newer run handle formatting."
+            exit 0
+          fi
+
+          # Only tracked changes; never automatically rewrite workflow definitions.
+          git restore --worktree -- .github/workflows
+          git add -u
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "style: apply automatic formatting"
+          # Credentials are supplied only for the push, and no force-push is used.
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$HEAD_BRANCH"
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_BRANCH"
