@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useParams } from "react-router-dom";
 import {
   getUpdateAvailable,
@@ -8,6 +8,7 @@ import {
   subscribeToUpdates,
 } from "../../public/assets/application-updates.ts";
 import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
+import { connection } from "../../public/assets/connection.ts";
 import { initialBroadcastControls } from "../../public/assets/broadcast-controls-state.ts";
 import { BroadcastControls, BroadcastStatus, UnitSelection } from "./BroadcastControls.tsx";
 import { CameraPreview, type CameraPreviewController } from "./CameraPreview.tsx";
@@ -116,6 +117,7 @@ function BroadcasterShell() {
     units: HTMLElement;
   } | null>(null);
   const [broadcast, setBroadcast] = useState(initialBroadcastControls);
+  const [refreshingApplication, setRefreshingApplication] = useState(false);
   const [snapshot, setSnapshot] = useState<PresetSnapshot>({
     presets: [],
     cameraReady: false,
@@ -151,6 +153,20 @@ function BroadcasterShell() {
     };
   }, []);
 
+  async function refreshAndReleaseResources() {
+    if (!getUpdateAvailable() || refreshingApplication) return;
+    // Release the old worker\'s outstanding media and control requests before
+    // asking Chromium to activate its replacement.
+    connection.stop();
+    flushSync(() => setRefreshingApplication(true));
+    const success = await refreshApplication();
+    if (!success) {
+      connection.start();
+      setRefreshingApplication(false);
+      alert("The new version is not ready yet. Please try again.");
+    }
+  }
+
   const broadcastActions = {
     startBroadcast: (unitId?: string) => void controls.current?.startBroadcast(unitId),
     setMode: (mode: "chapel" | "sacrament") => void controls.current?.setMode(mode),
@@ -164,8 +180,12 @@ function BroadcasterShell() {
   return (
     <>
       <div ref={host} />
-      {anchor && createPortal(<CameraPreview mount={mount} />, anchor)}
-      {updateAnchor && createPortal(<ApplicationRefresh />, updateAnchor)}
+      {anchor && !refreshingApplication && createPortal(<CameraPreview mount={mount} />, anchor)}
+      {updateAnchor &&
+        createPortal(
+          <ApplicationRefresh onRefresh={refreshAndReleaseResources} busy={refreshingApplication} />,
+          updateAnchor,
+        )}
       {broadcastAnchors && (
         <>
           {createPortal(<BroadcastStatus snapshot={broadcast} />, broadcastAnchors.status)}
@@ -198,7 +218,7 @@ function BroadcasterShell() {
   );
 }
 
-function ApplicationRefresh() {
+function ApplicationRefresh({ onRefresh, busy }: { onRefresh: () => void; busy: boolean }) {
   const snapshot = useSyncExternalStore(subscribeToUpdates, getUpdateSnapshot);
   const available = getUpdateAvailable();
   return (
@@ -207,12 +227,8 @@ function ApplicationRefresh() {
       className="button compact"
       type="button"
       hidden={!available}
-      disabled={snapshot.refreshing}
-      onClick={() => {
-        void refreshApplication().then((success) => {
-          if (!success) alert("The new version is not ready yet. Please try again.");
-        });
-      }}
+      disabled={snapshot.refreshing || busy}
+      onClick={onRefresh}
     >
       Refresh for new version
     </button>
