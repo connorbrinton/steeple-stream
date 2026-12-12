@@ -19,7 +19,6 @@ const initialPresets: PresetSnapshot = {
 
 /** Own the broadcaster session and its view state for a single mounted page. */
 export function useBroadcaster() {
-  const host = useRef<HTMLDivElement>(null);
   const controller = useRef<ReturnType<typeof mountBroadcaster> | null>(null);
   const [broadcast, setBroadcast] = useState(initialBroadcastControls);
   const [presets, setPresets] = useState(initialPresets);
@@ -27,7 +26,11 @@ export function useBroadcaster() {
   const refreshPending = useRef(false);
 
   const mount = useCallback((preview: CameraPreviewController) => {
-    const current = mountBroadcaster(host.current!, preview, setPresets, setBroadcast);
+    // The preview's layout effect runs before its parent's ref is attached on
+    // initial mount. Resolve the stable page root from the mounted preview.
+    const root = document.getElementById("broadcaster-page");
+    if (!root) throw new Error("Broadcaster root is unavailable");
+    const current = mountBroadcaster(root, preview, setPresets, setBroadcast);
     controller.current = current;
     const disposeScroll = installPreviewScrollFallback();
     return () => {
@@ -53,7 +56,6 @@ export function useBroadcaster() {
   }
 
   return {
-    host,
     mount,
     broadcast,
     presets,
