@@ -14,23 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  dependency-lock:
-    if: github.head_ref == 'zustand-query-foundation'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: |
-          npm install --package-lock-only --ignore-scripts --save-dev --save-exact zustand @tanstack/react-query
-          git diff -- package.json package-lock.json
-      - uses: cachix/install-nix-action@v27
-      - run: |
-          nix run nixpkgs#prefetch-npm-deps -- package-lock.json
-
   unit:
     name: Node tests
     runs-on: ubuntu-24.04
