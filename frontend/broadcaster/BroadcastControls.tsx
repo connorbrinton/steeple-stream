@@ -72,13 +72,7 @@ export function BroadcastControls({
   );
 }
 
-function RtmpsForm({
-  initialServer,
-  actions,
-}: {
-  initialServer: string;
-  actions: BroadcastActions;
-}) {
+function RtmpsForm({ initialServer, actions }: { initialServer: string; actions: BroadcastActions }) {
   const [server, setServer] = useState(initialServer);
   const [streamKey, setStreamKey] = useState("");
   return (
