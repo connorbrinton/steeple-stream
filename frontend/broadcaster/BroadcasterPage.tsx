@@ -28,9 +28,7 @@ function BroadcasterShell() {
           <ApplicationRefresh onRefresh={refresh} busy={refreshing} />
         </header>
         <section className="layout admin-grid broadcaster-layout">
-          <div className="preview-anchor">
-            {!refreshing && <CameraPreview mount={mount} />}
-          </div>
+          <div className="preview-anchor">{!refreshing && <CameraPreview mount={mount} />}</div>
           <div className="preview-reserve" aria-hidden="true" />
           <div className="panel operator-panel">
             <h2>Broadcast Controls</h2>
@@ -62,7 +60,12 @@ function LegacyDialogs() {
   return (
     <>
       <footer className="broadcaster-footer">
-        <button className="diagnostics-link" id="diagnostics-open" type="button" aria-haspopup="dialog">
+        <button
+          className="diagnostics-link"
+          id="diagnostics-open"
+          type="button"
+          aria-haspopup="dialog"
+        >
           Build <code id="app-revision">…</code> · Diagnostics
         </button>
       </footer>
@@ -82,13 +85,19 @@ function LegacyDialogs() {
           <p className="frame-shot-toast" role="status"></p>
         </div>
         <div className="frame-shot-actions">
-          <button className="button" id="frame-shot-cancel" type="button">Cancel</button>
+          <button className="button" id="frame-shot-cancel" type="button">
+            Cancel
+          </button>
           <button className="button primary" id="frame-shot-confirm" type="button" disabled>
             Move Camera
           </button>
         </div>
       </dialog>
-      <dialog className="diagnostics-dialog" id="diagnostics-dialog" aria-labelledby="diagnostics-title">
+      <dialog
+        className="diagnostics-dialog"
+        id="diagnostics-dialog"
+        aria-labelledby="diagnostics-title"
+      >
         <h2 id="diagnostics-title">Broadcaster diagnostics</h2>
         <p>Versions and offline-cache status for this device. No login details are included.</p>
         <dl className="diagnostics-grid">
@@ -110,9 +119,15 @@ function LegacyDialogs() {
           <dd id="diag-cache">Checking…</dd>
         </dl>
         <div className="diagnostics-actions">
-          <button className="button" id="diagnostics-recheck" type="button">Recheck</button>
-          <button className="button" id="diagnostics-copy" type="button">Copy diagnostics</button>
-          <button className="button primary" id="diagnostics-close" type="button">Close</button>
+          <button className="button" id="diagnostics-recheck" type="button">
+            Recheck
+          </button>
+          <button className="button" id="diagnostics-copy" type="button">
+            Copy diagnostics
+          </button>
+          <button className="button primary" id="diagnostics-close" type="button">
+            Close
+          </button>
         </div>
         <p id="diagnostics-copy-status" className="meta" role="status" hidden></p>
       </dialog>
