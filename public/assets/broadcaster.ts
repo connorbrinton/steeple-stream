@@ -6,6 +6,7 @@ import {
   workerCommit,
 } from "./application-updates.js";
 import { connection } from "./connection.js";
+import { initialBroadcastControls, type BroadcastControlsSnapshot } from "./broadcast-controls-state.js";
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 
@@ -32,6 +33,7 @@ export function mountBroadcaster(
     currentId: string | null;
     request: number;
   }) => void,
+  publishBroadcast: (snapshot: BroadcastControlsSnapshot) => void,
 ) {
   const signalController = new AbortController();
   const { signal } = signalController;
@@ -41,21 +43,21 @@ export function mountBroadcaster(
   const repeat = (callback: () => void, ms: number) => {
     intervals.push(setInterval(callback, ms));
   };
-  const broadcasterStatus = root.querySelector<HTMLElement>("#broadcaster-status")!;
-  const statusDot = root.querySelector("#status-dot")!;
-  const statusLabel = root.querySelector("#status-label")!;
-  const details = root.querySelector<HTMLElement>("#broadcast-details")!;
-  const broadcastControlsGroup = root.querySelector("#broadcast-controls-group")!;
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
-  const unitDialog = root.querySelector<HTMLDialogElement>("#unit-dialog")!;
-  const unitDialogOptions = root.querySelector("#unit-dialog-options")!;
-  const rtmpsServer = root.querySelector<HTMLInputElement>("#rtmps-server")!;
-  const rtmpsKey = root.querySelector<HTMLInputElement>("#rtmps-key")!;
-  const rtmpsStatus = root.querySelector<HTMLElement>("#rtmps-status")!;
+  let broadcastControls = initialBroadcastControls();
   let rtmpsInitialized = false;
+  let rtmpsRequest = 0;
+
+  function updateBroadcast(patch: Partial<BroadcastControlsSnapshot>) {
+    if (signal.aborted) return;
+    broadcastControls = { ...broadcastControls, ...patch };
+    publishBroadcast(broadcastControls);
+  }
 
   async function refreshRtmps(fillForm = false) {
-    if (signal.aborted || !sessionReady || broadcastControlsGroup.hidden) return;
+    if (signal.aborted || !sessionReady || !broadcastControls.visible) return;
+    const generation = connectionGeneration;
+    const request = ++rtmpsRequest;
     try {
       const response = await fetch("/api/broadcast/rtmps", {
         cache: "no-store",
@@ -63,53 +65,49 @@ export function mountBroadcaster(
       });
       if (!response.ok) throw new Error("RTMPS status is unavailable");
       const state = await response.json();
-      if (signal.aborted) return;
+      if (signal.aborted || generation !== connectionGeneration || request !== rtmpsRequest) return;
+      const patch: Partial<BroadcastControlsSnapshot> = {
+        rtmpsStatus: state.enabled
+          ? "Destination saved · " + state.status + (state.lastError ? " · " + state.lastError : "")
+          : "RTMPS disabled. Local broadcasting is unaffected.",
+      };
       if (fillForm || !rtmpsInitialized) {
-        rtmpsServer.value = state.serverUrl || "";
-        rtmpsKey.value = "";
+        patch.rtmpsServer = state.serverUrl || "";
+        patch.rtmpsFormRevision = broadcastControls.rtmpsFormRevision + 1;
         rtmpsInitialized = true;
       }
-      rtmpsStatus.textContent = state.enabled
-        ? "Destination saved · " + state.status + (state.lastError ? " · " + state.lastError : "")
-        : "RTMPS disabled. Local broadcasting is unaffected.";
+      updateBroadcast(patch);
     } catch {
-      if (!signal.aborted)
-        rtmpsStatus.textContent = "RTMPS status unavailable; check your connection.";
+      if (!signal.aborted && generation === connectionGeneration && request === rtmpsRequest)
+        updateBroadcast({ rtmpsStatus: "RTMPS status unavailable; check your connection." });
     }
   }
 
-  root.querySelector("#rtmps-save")!.addEventListener(
-    "click",
-    async () => {
-      try {
-        await post(
-          "/api/broadcast/rtmps",
-          {
-            serverUrl: rtmpsServer.value,
-            streamKey: rtmpsKey.value,
-          },
-          "PUT",
-          false,
-        );
-        await refreshRtmps(true);
-      } catch (error) {
-        console.warn("Could not save RTMPS settings", error);
-      }
-    },
-    { signal },
-  );
-  root.querySelector("#rtmps-disable")!.addEventListener(
-    "click",
-    async () => {
-      try {
-        await post("/api/broadcast/rtmps", { enabled: false }, "PUT", false);
-        await refreshRtmps(true);
-      } catch (error) {
-        console.warn("Could not disable RTMPS", error);
-      }
-    },
-    { signal },
-  );
+  async function saveRtmps(serverUrl: string, streamKey: string) {
+    try {
+      await post("/api/broadcast/rtmps", { serverUrl, streamKey }, "PUT", false);
+      await refreshRtmps(true);
+    } catch (error) {
+      console.warn("Could not save RTMPS settings", error);
+    }
+  }
+
+  async function disableRtmps() {
+    try {
+      await post("/api/broadcast/rtmps", { enabled: false }, "PUT", false);
+      await refreshRtmps(true);
+    } catch (error) {
+      console.warn("Could not disable RTMPS", error);
+    }
+  }
+
+  async function setMode(mode: "chapel" | "sacrament") {
+    await post("/api/broadcast/mode", { mode }).catch(console.warn);
+  }
+
+  async function endBroadcast() {
+    await post("/api/broadcast/end").catch(console.warn);
+  }
 
   let csrfToken = "";
   let sessionReady = false;
@@ -144,22 +142,6 @@ export function mountBroadcaster(
     publish();
   }
   let manualSourceSignature = "";
-
-  root.querySelector("#start")!.addEventListener("click", () => startBroadcast(), { signal });
-  root
-    .querySelector("#unit-dialog-cancel")!
-    .addEventListener("click", () => unitDialog.close(), { signal });
-  root
-    .querySelector("#chapel")!
-    .addEventListener("click", () => post("/api/broadcast/mode", { mode: "chapel" }), { signal });
-  root
-    .querySelector("#sacrament")!
-    .addEventListener("click", () => post("/api/broadcast/mode", { mode: "sacrament" }), {
-      signal,
-    });
-  root
-    .querySelector("#end")!
-    .addEventListener("click", () => post("/api/broadcast/end"), { signal });
 
   async function post(
     url,
@@ -201,21 +183,12 @@ export function mountBroadcaster(
   async function startBroadcast(unitId?: string) {
     try {
       await post("/api/broadcast/start", unitId ? { unitId } : {});
-      if (!signal.aborted && unitDialog.open) unitDialog.close();
+      updateBroadcast({ units: null });
     } catch (error) {
       if (signal.aborted) return;
       const payload = error instanceof Error && "payload" in error ? error.payload : null;
       if (!isUnitSelection(payload)) return;
-      unitDialogOptions.innerHTML = "";
-      for (const unit of payload.units) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "button primary";
-        button.textContent = unit.name;
-        button.addEventListener("click", () => startBroadcast(unit.id), { signal });
-        unitDialogOptions.append(button);
-      }
-      unitDialog.showModal();
+      updateBroadcast({ units: payload.units });
     }
   }
 
@@ -274,20 +247,18 @@ export function mountBroadcaster(
     manualSourceSignature = controlSource;
     const broadcast = state.broadcast;
     const capabilities = state.capabilities || {};
-    broadcastControlsGroup.hidden = !capabilities.broadcastControls;
-    root.querySelector("#chapel")!.hidden = !capabilities.sceneControls;
-    root.querySelector("#sacrament")!.hidden = !capabilities.sceneControls;
-    broadcasterStatus.hidden = !capabilities.broadcastControls;
-    statusDot.className = `dot ${broadcast.status === "live" ? broadcast.mode : ""}`;
-    statusLabel.textContent =
-      broadcast.status === "live" ? `${broadcast.mode} live` : broadcast.status;
     const association = broadcast.association;
-    details.hidden = !association;
-    details.textContent = association
-      ? `Unit: ${association.unitName}. Meeting: ${association.title}.`
-      : "";
-    root.querySelector("#chapel")!.classList.toggle("active", broadcast.mode === "chapel");
-    root.querySelector("#sacrament")!.classList.toggle("active", broadcast.mode === "sacrament");
+    const wasVisible = broadcastControls.visible;
+    updateBroadcast({
+      visible: Boolean(capabilities.broadcastControls),
+      sceneControls: Boolean(capabilities.sceneControls),
+      mode: broadcast.mode,
+      statusVisible: Boolean(capabilities.broadcastControls),
+      dotMode: broadcast.status === "live" ? broadcast.mode : "",
+      status: broadcast.status === "live" ? `${broadcast.mode} live` : broadcast.status,
+      details: association ? `Unit: ${association.unitName}. Meeting: ${association.title}.` : "",
+    });
+    if (!wasVisible && broadcastControls.visible) void refreshRtmps(true);
     preview.updateState(state);
     renderPtzControls(state);
     try {
@@ -528,8 +499,7 @@ export function mountBroadcaster(
     csrfToken = "";
     sessionReady = false;
     delete document.documentElement.dataset.controlSessionReady;
-    statusLabel.textContent = "Disconnected · retrying";
-    broadcasterStatus.hidden = false;
+    updateBroadcast({ status: "Disconnected · retrying", statusVisible: true });
     currentPresetId = null;
     renderCurrentPreset();
   }
@@ -663,6 +633,7 @@ export function mountBroadcaster(
     { signal },
   );
 
+  publishBroadcast(broadcastControls);
   restorePresets();
   const disposeManual = installManualCamera(() => csrfToken);
   const disposeFrame = installFrameShot(adminPreview, () => csrfToken);
@@ -685,6 +656,12 @@ export function mountBroadcaster(
   return {
     recallPreset,
     clearRecent,
+    startBroadcast,
+    setMode,
+    endBroadcast,
+    saveRtmps,
+    disableRtmps,
+    cancelUnitSelection: () => updateBroadcast({ units: null }),
     dispose() {
       if (signal.aborted) return;
       signalController.abort();
@@ -694,7 +671,6 @@ export function mountBroadcaster(
       pendingSmoothRecall?.finish(null);
       disposeManual?.();
       disposeFrame?.();
-      if (unitDialog.open) unitDialog.close();
       if (diagnosticsDialog.open) diagnosticsDialog.close();
       delete document.documentElement.dataset.controlSessionReady;
     },
