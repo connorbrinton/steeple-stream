@@ -6,7 +6,10 @@ import {
   workerCommit,
 } from "./application-updates.js";
 import { connection } from "./connection.js";
-import { initialBroadcastControls, type BroadcastControlsSnapshot } from "./broadcast-controls-state.js";
+import {
+  initialBroadcastControls,
+  type BroadcastControlsSnapshot,
+} from "./broadcast-controls-state.js";
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 
@@ -65,7 +68,13 @@ export function mountBroadcaster(
       });
       if (!response.ok) throw new Error("RTMPS status is unavailable");
       const state = await response.json();
-      if (signal.aborted || generation !== connectionGeneration || request !== rtmpsRequest) return;
+      if (
+        signal.aborted ||
+        generation !== connectionGeneration ||
+        request !== rtmpsRequest ||
+        !broadcastControls.visible
+      )
+        return;
       const patch: Partial<BroadcastControlsSnapshot> = {
         rtmpsStatus: state.enabled
           ? "Destination saved · " + state.status + (state.lastError ? " · " + state.lastError : "")
