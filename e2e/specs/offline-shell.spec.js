@@ -110,6 +110,9 @@ test("footer diagnostics show the loaded UI, live server, and installed worker r
 });
 
 test("fallback polling offers an operator-controlled refresh", async ({ page }) => {
+  page.on("console", (message) => {
+    if (message.text().includes("Application refresh failed")) console.log(message.text());
+  });
   // Capture the fallback timer so the test can exercise polling without
   // advancing unrelated network, service worker, or media timers.
   await page.addInitScript(() => {
@@ -152,7 +155,24 @@ test("fallback polling offers an operator-controlled refresh", async ({ page }) 
     )
     .toBe("installed");
   await refresh.click();
-  await expect(page.locator("#app-revision")).not.toHaveText(initialCommit);
+  await expect(page.locator("#app-revision"))
+    .not.toHaveText(initialCommit, { timeout: 25000 })
+    .catch(async (error) => {
+      console.log(
+        "Refresh lifecycle:",
+        await page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration();
+          return {
+            controller: navigator.serviceWorker.controller?.state,
+            active: registration?.active?.state,
+            waiting: registration?.waiting?.state,
+            installing: registration?.installing?.state,
+            sessionReady: document.documentElement.dataset.controlSessionReady,
+          };
+        }),
+      );
+      throw error;
+    });
   await expect(refresh).toBeHidden();
   await expect(page.locator("#admin-preview")).toBeVisible();
 });

@@ -50,6 +50,7 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
   }
 
   function check(): Promise<void> {
+    if (snapshot.refreshing) return Promise.resolve();
     if (checking) {
       queued = true;
       return checking;
@@ -88,13 +89,17 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
     if (!canRefresh() || snapshot.refreshing) return false;
     publish({ refreshing: true });
     try {
+      // Drain an outstanding update check before requesting activation.
+      // Do not start new update jobs while the operator is refreshing.
+      await checking;
       if (snapshot.cachePhase === "installed") await deps.activateCache();
       await inspectCache();
       if (snapshot.cachePhase !== "activated" || !canRefresh())
         throw new Error("The new application is not active yet");
       deps.reload();
       return true;
-    } catch {
+    } catch (error) {
+      console.warn("Application refresh failed", error);
       return false;
     } finally {
       publish({ refreshing: false });

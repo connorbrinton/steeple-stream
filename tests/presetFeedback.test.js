@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import fs from "node:fs/promises";
+import { initialBroadcastControls } from "../.test-build/broadcast-controls-state.js";
 
 const source = await fs.readFile(new URL("../.test-build/broadcaster.js", import.meta.url), "utf8");
 
 function harness() {
   let snapshot;
+  let broadcast;
   const requests = [];
   const alerts = [];
   const intervals = new Set();
@@ -16,9 +18,9 @@ function harness() {
       documentElement: { dataset: {} },
       querySelector: () => ({ addEventListener() {} }),
     },
-    fetch(url) {
+    fetch(url, options) {
       if (url === "/api/session") return new Promise(() => {});
-      return new Promise((resolve, reject) => requests.push({ resolve, reject }));
+      return new Promise((resolve, reject) => requests.push({ resolve, reject, url, options }));
     },
     alert: (message) => alerts.push(message),
     location: { pathname: "/broadcasts/stakecenter/broadcaster" },
@@ -37,13 +39,17 @@ function harness() {
     clearTimeout,
   });
   // Manual controls and framing are exercised separately; stub their installers here.
+  context.initialBroadcastControls = initialBroadcastControls;
   context.clientCommit = "development";
   context.shortCommit = (revision) => revision;
   context.connection = { subscribe: () => () => {}, getStatus: () => "checking", check() {} };
   context.installManualCamera = () => () => cleanup.push("manual");
   context.installFrameShot = () => () => cleanup.push("frame");
   const script = source
-    .replace(/^import .*(manual-camera|frame-shot|connection|application-updates).*;\n/gm, "")
+    .replace(
+      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state).*;\n/gm,
+      "",
+    )
     .replace("export function mountBroadcaster", "function mountBroadcaster")
     .replace('let csrfToken = "";', 'let csrfToken = "test";')
     .replace("async function refresh() {", "async function originalRefresh() {");
@@ -53,8 +59,11 @@ function harness() {
   context.publishPresets = (value) => {
     snapshot = value;
   };
+  context.publishBroadcast = (value) => {
+    broadcast = value;
+  };
   const controller = vm.runInContext(
-    "mountBroadcaster(document, preview, publishPresets)",
+    "mountBroadcaster(document, preview, publishPresets, publishBroadcast)",
     context,
   );
   context.recallPreset = controller.recallPreset;
@@ -62,6 +71,7 @@ function harness() {
   return {
     context,
     snapshot: () => snapshot,
+    broadcast: () => broadcast,
     requests,
     resolve,
     alerts,
@@ -133,4 +143,40 @@ test("disposing the broadcaster clears polling and ignores a late preset respons
   await pending;
   assert.notEqual(h.snapshot().recentId, "pulpit");
   assert.deepEqual(h.alerts, []);
+});
+
+test("broadcast start exposes ambiguous unit selection and retries with the selected unit", async () => {
+  const h = harness();
+  const pending = h.controller.startBroadcast();
+  assert.equal(h.requests[0].url, "/api/broadcast/start");
+  h.requests[0].resolve({
+    ok: false,
+    json: async () => ({
+      code: "unit-selection-required",
+      error: "Choose a unit",
+      units: [{ id: "ward-b", name: "Ward B" }],
+    }),
+  });
+  await pending;
+  assert.equal(h.broadcast().units[0].id, "ward-b");
+  const selected = h.controller.startBroadcast("ward-b");
+  assert.deepEqual(JSON.parse(h.requests[1].options.body), { unitId: "ward-b" });
+  h.resolve(1);
+  await selected;
+  assert.equal(h.broadcast().units, null);
+  assert.deepEqual(h.alerts, []);
+});
+
+test("RTMPS credentials are sent only in the explicit save command", async () => {
+  const h = harness();
+  const save = h.controller.saveRtmps("rtmps://example.test/live", "test-key");
+  assert.equal(h.requests[0].url, "/api/broadcast/rtmps");
+  assert.equal(h.requests[0].options.method, "PUT");
+  assert.deepEqual(JSON.parse(h.requests[0].options.body), {
+    serverUrl: "rtmps://example.test/live",
+    streamKey: "test-key",
+  });
+  h.resolve(0);
+  await save;
+  assert.equal(JSON.stringify(h.broadcast()).includes("test-key"), false);
 });
