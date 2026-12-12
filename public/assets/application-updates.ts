@@ -1,4 +1,6 @@
 import { connection } from "./connection.js";
+import { createUpdateManager } from "./update-manager.js";
+import type { CachePhase } from "./update-manager.js";
 
 export function workerCommit(worker: ServiceWorker | null): Promise<string> {
   if (!worker) return Promise.resolve("Not installed");
@@ -57,67 +59,86 @@ export const clientCommit =
 export const shortCommit = (revision: string) =>
   /^[0-9a-f]{40}$/i.test(revision) ? revision.slice(0, 9) : revision;
 
-let updateAvailable = false;
 let registration: ServiceWorkerRegistration | undefined;
 let started = false;
-let checking: Promise<void> | undefined;
-let checkQueued = false;
-let controllerCheck = 0;
-const listeners = new Set<() => void>();
 
-export const getUpdateAvailable = () => updateAvailable;
+const manager = createUpdateManager(clientCommit, {
+  async readServer() {
+    const response = await fetch("/api/version", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const { commit } = await response.json();
+    return typeof commit === "string" ? commit : null;
+  },
+  async updateCache() {
+    await registration?.update();
+  },
+  async readCache() {
+    const controller = navigator.serviceWorker.controller;
+    const worker = registration?.waiting ?? controller;
+    const phase: CachePhase = registration?.waiting
+      ? "installed"
+      : controller?.state === "activated"
+        ? "activated"
+        : registration?.installing
+          ? "downloading"
+          : "unknown";
+    const revision = await workerCommit(worker);
+    if (worker !== (registration?.waiting ?? navigator.serviceWorker.controller))
+      throw new Error("Service worker changed during inspection");
+    if (worker && !/^[0-9a-f]{40}$/i.test(revision) && revision !== "development")
+      throw new Error("Worker revision unavailable");
+    return { phase, revision: worker ? revision : null };
+  },
+  async activateCache() {
+    const waiting = registration?.waiting;
+    if (!waiting) return;
+    await new Promise<void>((resolve, reject) => {
+      const workers = navigator.serviceWorker;
+      const listeners = new AbortController();
+      const finish = (error?: Error) => {
+        clearTimeout(timer);
+        listeners.abort();
+        if (error) reject(error);
+        else resolve();
+      };
+      const check = () => {
+        if (workers.controller === waiting && waiting.state === "activated") finish();
+        else if (waiting.state === "redundant") finish(new Error("Update superseded"));
+      };
+      const timer = setTimeout(() => finish(new Error("Update activation timed out")), 15000);
+      workers.addEventListener("controllerchange", check, { signal: listeners.signal });
+      waiting.addEventListener("statechange", check, { signal: listeners.signal });
+      waiting.postMessage({ type: "SKIP_WAITING" }, []);
+      check();
+    });
+  },
+  reload: () => location.reload(),
+});
 
-export function subscribeToUpdates(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-async function readActiveRevision() {
-  const controller = navigator.serviceWorker.controller;
-  const request = ++controllerCheck;
-  const revision = await workerCommit(controller);
-  if (request !== controllerCheck || controller !== navigator.serviceWorker.controller) return;
-  const available = /^[0-9a-f]{40}$/i.test(revision) && revision !== clientCommit;
-  if (available === updateAvailable) return;
-  updateAvailable = available;
-  for (const listener of listeners) listener();
-}
+export const getUpdateAvailable = manager.canRefresh;
+export const subscribeToUpdates = manager.subscribe;
+export const getUpdateSnapshot = manager.getSnapshot;
+export const refreshApplication = manager.refresh;
 
 export function checkForApplicationUpdate() {
-  if (!registration) return;
-  if (checking) {
-    checkQueued = true;
-    return;
-  }
-  checking = registration
-    .update()
-    .then(() => undefined)
-    .catch(console.warn)
-    .finally(() => {
-      checking = undefined;
-      void readActiveRevision();
-      if (checkQueued) {
-        checkQueued = false;
-        checkForApplicationUpdate();
-      }
-    });
+  if (registration) void manager.check();
 }
 
 export function startApplicationUpdates() {
   if (started || !("serviceWorker" in navigator)) return;
   started = true;
   const workers = navigator.serviceWorker;
-  workers.addEventListener("controllerchange", () => void readActiveRevision());
+  workers.addEventListener("controllerchange", () => void manager.inspectCache());
   void workers
     .register("/sw.js", { scope: "/", updateViaCache: "none" })
     .then((installed) => {
       registration = installed;
-      const activateWaiting = () => installed.waiting?.postMessage({ type: "SKIP_WAITING" });
       const watchInstaller = () => {
-        installed.installing?.addEventListener("statechange", activateWaiting);
-        activateWaiting();
+        installed.installing?.addEventListener("statechange", () => void manager.inspectCache());
+        void manager.inspectCache();
       };
       installed.addEventListener("updatefound", watchInstaller);
       watchInstaller();
@@ -136,7 +157,6 @@ export function startApplicationUpdates() {
         },
         5 * 60 * 1000,
       );
-      void readActiveRevision();
       checkForApplicationUpdate();
     })
     .catch((error: unknown) => console.warn("Offline shell could not be installed", error));

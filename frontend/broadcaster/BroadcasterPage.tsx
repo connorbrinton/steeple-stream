@@ -1,7 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
-import { getUpdateAvailable, subscribeToUpdates } from "../../public/assets/application-updates.ts";
+import {
+  getUpdateAvailable,
+  getUpdateSnapshot,
+  refreshApplication,
+  subscribeToUpdates,
+} from "../../public/assets/application-updates.ts";
 import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
 import { CameraPreview, type CameraPreviewController } from "./CameraPreview.tsx";
 import { installPreviewScrollFallback } from "../../public/assets/preview-scroll.ts";
@@ -15,9 +20,7 @@ const markup = `
         <div class="status" id="broadcaster-status">
           <span id="status-dot" class="dot"></span><span id="status-label">Connecting…</span>
         </div>
-        <button id="refresh-update" class="button compact" type="button" hidden>
-          Refresh for new version
-        </button>
+        <div id="refresh-update-anchor" style="display: contents"></div>
       </header>
       <section class="layout admin-grid broadcaster-layout">
         <div class="preview-anchor"></div>
@@ -143,27 +146,19 @@ export function BroadcasterPage() {
 function BroadcasterShell() {
   const host = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [updateAnchor, setUpdateAnchor] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const root = host.current!;
     root.innerHTML = markup;
     setAnchor(root.querySelector<HTMLElement>(".preview-anchor")!);
+    setUpdateAnchor(root.querySelector<HTMLElement>("#refresh-update-anchor")!);
   }, []);
 
   const mount = useCallback((preview: CameraPreviewController) => {
     const root = host.current!;
-    const refreshButton = root.querySelector<HTMLButtonElement>("#refresh-update")!;
-    const updateRefreshButton = () => {
-      refreshButton.hidden = !getUpdateAvailable();
-    };
-    const reload = () => location.reload();
-    refreshButton.addEventListener("click", reload);
-    const unsubscribe = subscribeToUpdates(updateRefreshButton);
-    updateRefreshButton();
     const controller = mountBroadcaster(root, preview);
     const disposeScroll = installPreviewScrollFallback();
     return () => {
-      unsubscribe();
-      refreshButton.removeEventListener("click", reload);
       controller.dispose();
       disposeScroll?.();
     };
@@ -173,6 +168,28 @@ function BroadcasterShell() {
     <>
       <div ref={host} />
       {anchor && createPortal(<CameraPreview mount={mount} />, anchor)}
+      {updateAnchor && createPortal(<ApplicationRefresh />, updateAnchor)}
     </>
+  );
+}
+
+function ApplicationRefresh() {
+  const snapshot = useSyncExternalStore(subscribeToUpdates, getUpdateSnapshot);
+  const available = getUpdateAvailable();
+  return (
+    <button
+      id="refresh-update"
+      className="button compact"
+      type="button"
+      hidden={!available}
+      disabled={snapshot.refreshing}
+      onClick={() => {
+        void refreshApplication().then((success) => {
+          if (!success) alert("The new version is not ready yet. Please try again.");
+        });
+      }}
+    >
+      Refresh for new version
+    </button>
   );
 }

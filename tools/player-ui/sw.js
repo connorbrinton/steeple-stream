@@ -5,18 +5,15 @@ import { matchPrecache, precache } from "workbox-precaching";
 // oxlint-disable-next-line no-underscore-dangle -- Workbox injection point is required.
 precache(self.__WB_MANIFEST);
 
-// Activate only after Workbox has successfully precached the complete shell.
-self.addEventListener("install", (event) => {
-  event.waitUntil(self.skipWaiting());
-});
-
+// A replacement waits until the operator approves refresh or old clients close.
+// The first installation activates automatically.
 // Let the existing page continue running and use the new shell on its next navigation.
 self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data?.type === "SKIP_WAITING") void self.skipWaiting();
+  if (event.data?.type === "SKIP_WAITING") event.waitUntil(self.skipWaiting());
   if (event.data?.type === "GET_VERSION") {
     event.ports?.[0]?.postMessage({
       commit: __STEEPLE_BUILD_COMMIT__,
