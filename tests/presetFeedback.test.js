@@ -5,29 +5,8 @@ import fs from "node:fs/promises";
 
 const source = await fs.readFile(new URL("../.test-build/broadcaster.js", import.meta.url), "utf8");
 
-function button() {
-  const classes = new Set();
-  const attributes = new Map();
-  return {
-    classList: {
-      add: (name) => classes.add(name),
-      remove: (...names) => names.forEach((name) => classes.delete(name)),
-    },
-    setAttribute: (name, value) => attributes.set(name, value),
-    removeAttribute: (name) => attributes.delete(name),
-    classes,
-    attributes,
-    offsetWidth: 100,
-  };
-}
-
 function harness() {
-  const buttons = [button(), button()];
-  const controls = {
-    querySelectorAll: () => buttons,
-    contains: (b) => buttons.includes(b),
-    replaceChildren() {},
-  };
+  let snapshot;
   const requests = [];
   const alerts = [];
   const intervals = new Set();
@@ -35,10 +14,7 @@ function harness() {
   const context = vm.createContext({
     document: {
       documentElement: { dataset: {} },
-      querySelector: (id) =>
-        id === "#ptz-controls"
-          ? controls
-          : { addEventListener() {}, closest: () => ({ addEventListener() {} }) },
+      querySelector: () => ({ addEventListener() {} }),
     },
     fetch(url) {
       if (url === "/api/session") return new Promise(() => {});
@@ -74,71 +50,87 @@ function harness() {
   vm.runInContext(script, context);
   context.refresh = async () => {};
   context.preview = { updateState() {}, updateHealth() {}, setCoordinatedRecall() {} };
-  const controller = vm.runInContext("mountBroadcaster(document, preview)", context);
+  context.publishPresets = (value) => {
+    snapshot = value;
+  };
+  const controller = vm.runInContext(
+    "mountBroadcaster(document, preview, publishPresets)",
+    context,
+  );
   context.recallPreset = controller.recallPreset;
   const resolve = (index) => requests[index].resolve({ ok: true, json: async () => ({}) });
-  return { context, buttons, requests, resolve, alerts, controller, intervals, cleanup };
+  return {
+    context,
+    snapshot: () => snapshot,
+    requests,
+    resolve,
+    alerts,
+    controller,
+    intervals,
+    cleanup,
+  };
 }
 
 test("pending feedback ends at command response, without waiting for state refresh", async () => {
   const h = harness();
   h.context.refresh = () => new Promise(() => {});
-  const promise = h.context.recallPreset(h.buttons[0], "pulpit");
-  assert.ok(h.buttons[0].classes.has("preset-pending"));
-  assert.equal(h.buttons[0].attributes.get("aria-busy"), "true");
+  const promise = h.context.recallPreset("pulpit");
+  assert.equal(h.snapshot().pendingId, "pulpit");
   h.resolve(0);
   await promise;
-  assert.ok(h.buttons[0].classes.has("preset-recent"));
-  assert.ok(!h.buttons[0].classes.has("preset-pending"));
-  assert.ok(!h.buttons[0].attributes.has("aria-busy"));
+  assert.equal(h.snapshot().recentId, "pulpit");
+  assert.equal(h.snapshot().pendingId, null);
 });
 
 test("latest tap owns feedback even when earlier responses arrive later", async () => {
   const h = harness();
-  const first = h.context.recallPreset(h.buttons[0], "pulpit");
-  const second = h.context.recallPreset(h.buttons[1], "choir");
-  assert.equal(h.buttons[0].classes.size, 0);
+  const first = h.context.recallPreset("pulpit");
+  const second = h.context.recallPreset("choir");
+  assert.notEqual(h.snapshot().pendingId, "pulpit");
+  assert.notEqual(h.snapshot().recentId, "pulpit");
   h.resolve(1);
   await second;
   h.resolve(0);
   await first;
-  assert.equal(h.buttons[0].classes.size, 0);
-  assert.ok(h.buttons[1].classes.has("preset-recent"));
+  assert.notEqual(h.snapshot().pendingId, "pulpit");
+  assert.notEqual(h.snapshot().recentId, "pulpit");
+  assert.equal(h.snapshot().recentId, "choir");
 });
 
 test("repeat taps send repeat requests and restart pending feedback", async () => {
   const h = harness();
-  const first = h.context.recallPreset(h.buttons[0], "pulpit");
+  const first = h.context.recallPreset("pulpit");
   h.resolve(0);
   await first;
-  const second = h.context.recallPreset(h.buttons[0], "pulpit");
+  const second = h.context.recallPreset("pulpit");
   assert.equal(h.requests.length, 2);
-  assert.ok(!h.buttons[0].classes.has("preset-recent"));
-  assert.ok(h.buttons[0].classes.has("preset-pending"));
+  assert.notEqual(h.snapshot().recentId, "pulpit");
+  assert.equal(h.snapshot().pendingId, "pulpit");
   h.resolve(1);
   await second;
-  assert.ok(h.buttons[0].classes.has("preset-recent"));
+  assert.equal(h.snapshot().recentId, "pulpit");
 });
 
 test("failed requests clear pending feedback and keep the existing alert behavior", async () => {
   const h = harness();
-  const request = h.context.recallPreset(h.buttons[0], "pulpit");
+  const request = h.context.recallPreset("pulpit");
   h.requests[0].resolve({ ok: false, json: async () => ({ error: "Camera unavailable" }) });
   await request;
-  assert.equal(h.buttons[0].classes.size, 0);
+  assert.notEqual(h.snapshot().pendingId, "pulpit");
+  assert.notEqual(h.snapshot().recentId, "pulpit");
   assert.deepEqual(h.alerts, ["Camera unavailable"]);
 });
 
 test("disposing the broadcaster clears polling and ignores a late preset response", async () => {
   const h = harness();
   assert.equal(h.intervals.size, 3);
-  const pending = h.context.recallPreset(h.buttons[0], "pulpit");
+  const pending = h.context.recallPreset("pulpit");
   h.controller.dispose();
   h.controller.dispose();
   assert.equal(h.intervals.size, 0);
   assert.deepEqual(h.cleanup, ["manual", "frame"]);
   h.resolve(0);
   await pending;
-  assert.ok(!h.buttons[0].classes.has("preset-recent"));
+  assert.notEqual(h.snapshot().recentId, "pulpit");
   assert.deepEqual(h.alerts, []);
 });
