@@ -46,7 +46,10 @@ function harness() {
   context.installManualCamera = () => () => cleanup.push("manual");
   context.installFrameShot = () => () => cleanup.push("frame");
   const script = source
-    .replace(/^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state).*;\n/gm, "")
+    .replace(
+      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state).*;\n/gm,
+      "",
+    )
     .replace("export function mountBroadcaster", "function mountBroadcaster")
     .replace('let csrfToken = "";', 'let csrfToken = "test";')
     .replace("async function refresh() {", "async function originalRefresh() {");
