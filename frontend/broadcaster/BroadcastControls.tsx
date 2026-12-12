@@ -56,8 +56,8 @@ export function BroadcastControls({
       <div className="rtmps-settings">
         <h3>External RTMPS stream (optional)</h3>
         <p className="meta">
-          Publish the broadcast to YouTube Live or another RTMPS server. Local viewers and recordings
-          are independent.
+          Publish the broadcast to YouTube Live or another RTMPS server. Local viewers and
+          recordings are independent.
         </p>
         <RtmpsForm
           key={snapshot.rtmpsFormRevision}
@@ -72,7 +72,13 @@ export function BroadcastControls({
   );
 }
 
-function RtmpsForm({ initialServer, actions }: { initialServer: string; actions: BroadcastActions }) {
+function RtmpsForm({
+  initialServer,
+  actions,
+}: {
+  initialServer: string;
+  actions: BroadcastActions;
+}) {
   const [server, setServer] = useState(initialServer);
   const [streamKey, setStreamKey] = useState("");
   return (
