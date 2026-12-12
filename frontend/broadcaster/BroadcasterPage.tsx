@@ -16,11 +16,11 @@ export function BroadcasterPage() {
 }
 
 function BroadcasterShell() {
-  const { host, mount, broadcast, presets, refreshing, refresh, recall, clearRecent, actions } =
+  const { mount, broadcast, presets, refreshing, refresh, recall, clearRecent, actions } =
     useBroadcaster();
 
   return (
-    <div ref={host}>
+    <div id="broadcaster-page">
       <main className="shell broadcaster-shell">
         <header className="topbar">
           <div className="brand">Steeple Stream Broadcaster</div>
