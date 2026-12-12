@@ -12,6 +12,7 @@ import {
 } from "./broadcast-controls-state.js";
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
+import { createRtmpsQuery } from "./rtmps-query.js";
 
 function isUnitSelection(
   value: unknown,
@@ -48,6 +49,7 @@ export function mountBroadcaster(
   };
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
   let broadcastControls = initialBroadcastControls();
+  const rtmpsQuery = createRtmpsQuery(signal);
   let rtmpsInitialized = false;
   let rtmpsRequest = 0;
 
@@ -62,12 +64,7 @@ export function mountBroadcaster(
     const generation = connectionGeneration;
     const request = ++rtmpsRequest;
     try {
-      const response = await fetch("/api/broadcast/rtmps", {
-        cache: "no-store",
-        signal: requestSignal(5000),
-      });
-      if (!response.ok) throw new Error("RTMPS status is unavailable");
-      const state = await response.json();
+      const state = await rtmpsQuery.read();
       if (
         signal.aborted ||
         generation !== connectionGeneration ||
@@ -95,6 +92,7 @@ export function mountBroadcaster(
   async function saveRtmps(serverUrl: string, streamKey: string) {
     try {
       await post("/api/broadcast/rtmps", { serverUrl, streamKey }, "PUT", false);
+      await rtmpsQuery.invalidate();
       await refreshRtmps(true);
     } catch (error) {
       console.warn("Could not save RTMPS settings", error);
@@ -507,6 +505,7 @@ export function mountBroadcaster(
     if (sessionReady) window.dispatchEvent(new Event("camera-connection-lost"));
     csrfToken = "";
     sessionReady = false;
+    rtmpsQuery.cancel();
     delete document.documentElement.dataset.controlSessionReady;
     updateBroadcast({ status: "Disconnected · retrying", statusVisible: true });
     currentPresetId = null;
@@ -674,6 +673,7 @@ export function mountBroadcaster(
     dispose() {
       if (signal.aborted) return;
       signalController.abort();
+      rtmpsQuery.cancel();
       unsubscribeConnection();
       eventStream?.close();
       for (const timer of intervals) clearInterval(timer);
