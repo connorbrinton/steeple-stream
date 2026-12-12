@@ -183,7 +183,10 @@ function BroadcasterShell() {
       {anchor && !refreshingApplication && createPortal(<CameraPreview mount={mount} />, anchor)}
       {updateAnchor &&
         createPortal(
-          <ApplicationRefresh onRefresh={refreshAndReleaseResources} busy={refreshingApplication} />,
+          <ApplicationRefresh
+            onRefresh={refreshAndReleaseResources}
+            busy={refreshingApplication}
+          />,
           updateAnchor,
         )}
       {broadcastAnchors && (
