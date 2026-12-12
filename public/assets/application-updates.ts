@@ -100,6 +100,7 @@ const manager = createUpdateManager(clientCommit, {
       const listeners = new AbortController();
       const finish = (error?: Error) => {
         clearTimeout(timer);
+        clearInterval(retry);
         listeners.abort();
         if (error) reject(error);
         else resolve();
@@ -111,8 +112,12 @@ const manager = createUpdateManager(clientCommit, {
       const timer = setTimeout(() => finish(new Error("Update activation timed out")), 15000);
       workers.addEventListener("controllerchange", check, { signal: listeners.signal });
       waiting.addEventListener("statechange", check, { signal: listeners.signal });
-      waiting.postMessage({ type: "SKIP_WAITING" }, []);
-      check();
+      const requestActivation = () => {
+        if (waiting.state === "installed") waiting.postMessage({ type: "SKIP_WAITING" }, []);
+        check();
+      };
+      const retry = setInterval(requestActivation, 1000);
+      requestActivation();
     });
   },
   reload: () => location.reload(),
