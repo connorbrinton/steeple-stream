@@ -1,3 +1,5 @@
+import { createStore } from "zustand/vanilla";
+
 export type ConnectionStatus = "checking" | "reachable" | "unreachable";
 
 export interface ConnectionMonitorOptions {
@@ -13,17 +15,15 @@ export function createConnectionMonitor({
   maxRetryMs = 15000,
   timeoutMs = 3500,
 }: ConnectionMonitorOptions) {
-  let status: ConnectionStatus = "checking";
+  const store = createStore<{ status: ConnectionStatus }>(() => ({ status: "checking" }));
   let failures = 0;
   let lifetime: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending = false;
-  const listeners = new Set<(status: ConnectionStatus) => void>();
+  let stopping = false;
 
   function publish(next: ConnectionStatus) {
-    if (status === next) return;
-    status = next;
-    for (const listener of listeners) listener(next);
+    if (store.getState().status !== next) store.setState({ status: next });
   }
 
   async function check() {
@@ -49,12 +49,11 @@ export function createConnectionMonitor({
   }
 
   return {
-    getStatus: () => status,
+    getStatus: () => store.getState().status,
     subscribe(listener: (status: ConnectionStatus) => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return store.subscribe((next, previous) => {
+        if (!stopping && next.status !== previous.status) listener(next.status);
+      });
     },
     check,
     start() {
@@ -68,7 +67,12 @@ export function createConnectionMonitor({
       pending = false;
       clearTimeout(timer);
       failures = 0;
-      status = "checking";
+      stopping = true;
+      try {
+        store.setState({ status: "checking" });
+      } finally {
+        stopping = false;
+      }
     },
   };
 }
