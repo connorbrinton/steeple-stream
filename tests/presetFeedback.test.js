@@ -46,6 +46,16 @@ function harness() {
     createCommandClient({ ...options, fetch: context.fetch });
   context.createPresetRecall = (options) =>
     createPresetRecall({ ...options, fetch: context.fetch });
+  context.createBroadcasterSession = () => ({
+    csrfToken: () => "test",
+    isReady: () => false,
+    start() {
+      intervals.add("session");
+    },
+    dispose() {
+      intervals.delete("session");
+    },
+  });
   context.createBroadcastStateQueries = () => ({ start() {}, stop() {} });
   context.createRtmpsQuery = (_signal, write) => ({ update: write, watch() {}, cancel() {} });
   context.clientCommit = "development";
@@ -55,11 +65,10 @@ function harness() {
   context.installFrameShot = () => () => cleanup.push("frame");
   const script = source
     .replace(
-      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state|rtmps-query|broadcast-state-query|api-client|preset-recall|preset-store).*;\n/gm,
+      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state|rtmps-query|broadcast-state-query|api-client|preset-recall|preset-store|broadcaster-session).*;\n/gm,
       "",
     )
     .replace("export function mountBroadcaster", "function mountBroadcaster")
-    .replace('let csrfToken = "";', 'let csrfToken = "test";')
     .replace("async function refresh() {", "async function originalRefresh() {");
   vm.runInContext(script, context);
   context.refresh = async () => {};
