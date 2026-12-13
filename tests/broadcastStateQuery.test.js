@@ -6,6 +6,8 @@ function state(mode) {
   return { broadcast: { status: "live", mode }, ptz: { presets: [] } };
 }
 
+const settle = () => new Promise(setImmediate);
+
 function harness(t) {
   const requests = [];
   const states = [];
@@ -22,8 +24,7 @@ function harness(t) {
     response() {},
   });
   const respond = (index, value) => requests[index].resolve({ ok: true, json: async () => value });
-  const settle = () => new Promise(setImmediate);
-  return { queries, requests, states, health, respond, settle };
+  return { queries, requests, states, health, respond };
 }
 
 test("state and health start independently; slow health does not block controls", async (t) => {
@@ -35,11 +36,11 @@ test("state and health start independently; slow health does not block controls"
       ["/api/state", "/api/health"],
     );
     h.respond(0, state("chapel"));
-    await h.settle();
+    await settle();
     assert.equal(h.states.at(-1).broadcast.mode, "chapel");
     assert.equal(h.health.length, 0);
     h.respond(1, { ingest: { ready: true } });
-    await h.settle();
+    await settle();
     assert.equal(h.health.at(-1).ingest.ready, true);
   } finally {
     h.queries.stop();
@@ -56,7 +57,7 @@ test("live events supersede older HTTP responses and allow subsequent refreshes"
     assert.equal(h.requests[1].signal.aborted, true);
     h.respond(0, state("chapel"));
     h.respond(1, { ingest: { ready: false } });
-    await h.settle();
+    await settle();
     assert.deepEqual(
       h.states.map((value) => value.broadcast.mode),
       ["sacrament"],
@@ -84,13 +85,13 @@ test("disconnect cancels both requests and reconnect creates fresh queries", asy
     h.queries.stateEvent(state("chapel"));
     h.respond(0, state("chapel"));
     h.respond(1, { ingest: null });
-    await h.settle();
+    await settle();
     assert.equal(h.states.length, 0);
     assert.equal(h.health.length, 0);
     h.queries.start();
     assert.equal(h.requests.length, 4);
     h.respond(2, state("sacrament"));
-    await h.settle();
+    await settle();
     assert.equal(h.states.at(-1).broadcast.mode, "sacrament");
   } finally {
     h.queries.stop();
