@@ -40,6 +40,7 @@ function harness() {
   });
   // Manual controls and framing are exercised separately; stub their installers here.
   context.initialBroadcastControls = initialBroadcastControls;
+  context.createRtmpsQuery = () => ({ invalidate: async () => {}, cancel() {} });
   context.clientCommit = "development";
   context.shortCommit = (revision) => revision;
   context.connection = { subscribe: () => () => {}, getStatus: () => "checking", check() {} };
@@ -47,7 +48,7 @@ function harness() {
   context.installFrameShot = () => () => cleanup.push("frame");
   const script = source
     .replace(
-      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state).*;\n/gm,
+      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state|rtmps-query).*;\n/gm,
       "",
     )
     .replace("export function mountBroadcaster", "function mountBroadcaster")

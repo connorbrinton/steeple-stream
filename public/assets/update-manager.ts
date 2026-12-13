@@ -1,3 +1,5 @@
+import { createStore } from "zustand/vanilla";
+
 export type CachePhase = "unknown" | "downloading" | "installed" | "activated";
 export interface UpdateSnapshot {
   serverRevision: string | null;
@@ -14,18 +16,18 @@ export interface UpdateDependencies {
 }
 
 export function createUpdateManager(clientRevision: string, deps: UpdateDependencies) {
-  let snapshot: UpdateSnapshot = {
+  const store = createStore<UpdateSnapshot>(() => ({
     serverRevision: null,
     cachePhase: "unknown",
     cacheRevision: null,
     refreshing: false,
-  };
-  const listeners = new Set<() => void>();
+  }));
   let checking: Promise<void> | undefined;
   let queued = false;
   let generation = 0;
 
   function publish(patch: Partial<UpdateSnapshot>) {
+    const snapshot = store.getState();
     const next = { ...snapshot, ...patch };
     if (
       next.serverRevision === snapshot.serverRevision &&
@@ -34,8 +36,7 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
       next.refreshing === snapshot.refreshing
     )
       return;
-    snapshot = next;
-    for (const listener of listeners) listener();
+    store.setState(next);
   }
 
   async function inspectCache() {
@@ -50,7 +51,7 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
   }
 
   function check(): Promise<void> {
-    if (snapshot.refreshing) return Promise.resolve();
+    if (store.getState().refreshing) return Promise.resolve();
     if (checking) {
       queued = true;
       return checking;
@@ -70,7 +71,7 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
           // An unsuccessful installation leaves the previous shell usable.
         }
         await inspectCache();
-      } while (queued && !snapshot.refreshing);
+      } while (queued && !store.getState().refreshing);
     })().finally(() => {
       checking = undefined;
     });
@@ -78,6 +79,7 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
   }
 
   function canRefresh() {
+    const snapshot = store.getState();
     return (
       snapshot.cacheRevision !== null &&
       snapshot.cacheRevision !== clientRevision &&
@@ -86,15 +88,15 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
   }
 
   async function refresh() {
-    if (!canRefresh() || snapshot.refreshing) return false;
+    if (!canRefresh() || store.getState().refreshing) return false;
     publish({ refreshing: true });
     try {
       // Drain an outstanding update check before requesting activation.
       // Do not start new update jobs while the operator is refreshing.
       await checking;
-      if (snapshot.cachePhase === "installed") await deps.activateCache();
+      if (store.getState().cachePhase === "installed") await deps.activateCache();
       await inspectCache();
-      if (snapshot.cachePhase !== "activated" || !canRefresh())
+      if (store.getState().cachePhase !== "activated" || !canRefresh())
         throw new Error("The new application is not active yet");
       deps.reload();
       return true;
@@ -107,13 +109,8 @@ export function createUpdateManager(clientRevision: string, deps: UpdateDependen
   }
 
   return {
-    getSnapshot: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    getSnapshot: store.getState,
+    subscribe: store.subscribe,
     check,
     inspectCache,
     canRefresh,

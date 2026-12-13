@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import { getUpdateAvailable, refreshApplication } from "../../public/assets/application-updates.ts";
 import { initialBroadcastControls } from "../../public/assets/broadcast-controls-state.ts";
 import { mountBroadcaster } from "../../public/assets/broadcaster.ts";
@@ -20,25 +22,36 @@ const initialPresets: PresetSnapshot = {
 /** Own the broadcaster session and its view state for a single mounted page. */
 export function useBroadcaster() {
   const controller = useRef<ReturnType<typeof mountBroadcaster> | null>(null);
-  const [broadcast, setBroadcast] = useState(initialBroadcastControls);
-  const [presets, setPresets] = useState(initialPresets);
+  const [store] = useState(() =>
+    createStore(() => ({ broadcast: initialBroadcastControls(), presets: initialPresets })),
+  );
+  const broadcast = useStore(store, (state) => state.broadcast);
+  const presets = useStore(store, (state) => state.presets);
   const [refreshing, setRefreshing] = useState(false);
   const refreshPending = useRef(false);
 
-  const mount = useCallback((preview: CameraPreviewController) => {
-    // The preview's layout effect runs before its parent's ref is attached on
-    // initial mount. Resolve the stable page root from the mounted preview.
-    const root = document.getElementById("broadcaster-page");
-    if (!root) throw new Error("Broadcaster root is unavailable");
-    const current = mountBroadcaster(root, preview, setPresets, setBroadcast);
-    controller.current = current;
-    const disposeScroll = installPreviewScrollFallback();
-    return () => {
-      controller.current = null;
-      current.dispose();
-      disposeScroll?.();
-    };
-  }, []);
+  const mount = useCallback(
+    (preview: CameraPreviewController) => {
+      // The preview's layout effect runs before its parent's ref is attached on
+      // initial mount. Resolve the stable page root from the mounted preview.
+      const root = document.getElementById("broadcaster-page");
+      if (!root) throw new Error("Broadcaster root is unavailable");
+      const current = mountBroadcaster(
+        root,
+        preview,
+        (nextPresets) => store.setState({ presets: nextPresets }),
+        (nextBroadcast) => store.setState({ broadcast: nextBroadcast }),
+      );
+      controller.current = current;
+      const disposeScroll = installPreviewScrollFallback();
+      return () => {
+        controller.current = null;
+        current.dispose();
+        disposeScroll?.();
+      };
+    },
+    [store],
+  );
 
   async function refresh() {
     if (!getUpdateAvailable() || refreshPending.current) return;
