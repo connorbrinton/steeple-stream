@@ -40,7 +40,7 @@ function harness() {
   });
   // Manual controls and framing are exercised separately; stub their installers here.
   context.initialBroadcastControls = initialBroadcastControls;
-  context.createRtmpsQuery = () => ({ invalidate: async () => {}, cancel() {} });
+  context.createRtmpsQuery = (_signal, write) => ({ update: write, watch() {}, cancel() {} });
   context.clientCommit = "development";
   context.shortCommit = (revision) => revision;
   context.connection = { subscribe: () => () => {}, getStatus: () => "checking", check() {} };
@@ -134,7 +134,7 @@ test("failed requests clear pending feedback and keep the existing alert behavio
 
 test("disposing the broadcaster clears polling and ignores a late preset response", async () => {
   const h = harness();
-  assert.equal(h.intervals.size, 3);
+  assert.equal(h.intervals.size, 2);
   const pending = h.context.recallPreset("pulpit");
   h.controller.dispose();
   h.controller.dispose();

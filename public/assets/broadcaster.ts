@@ -49,9 +49,9 @@ export function mountBroadcaster(
   };
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
   let broadcastControls = initialBroadcastControls();
-  const rtmpsQuery = createRtmpsQuery(signal);
-  let rtmpsInitialized = false;
-  let rtmpsRequest = 0;
+  const rtmpsQuery = createRtmpsQuery(signal, (body) =>
+    post("/api/broadcast/rtmps", body, "PUT", false),
+  );
 
   function updateBroadcast(patch: Partial<BroadcastControlsSnapshot>) {
     if (signal.aborted) return;
@@ -59,53 +59,37 @@ export function mountBroadcaster(
     publishBroadcast(broadcastControls);
   }
 
-  async function refreshRtmps(fillForm = false) {
+  function watchRtmps() {
     if (signal.aborted || !sessionReady || !broadcastControls.visible) return;
-    const generation = connectionGeneration;
-    const request = ++rtmpsRequest;
-    try {
-      const state = await rtmpsQuery.read();
-      if (
-        signal.aborted ||
-        generation !== connectionGeneration ||
-        request !== rtmpsRequest ||
-        !broadcastControls.visible
-      )
-        return;
+    rtmpsQuery.watch((state, resetForm) => {
+      if (signal.aborted || !sessionReady || !broadcastControls.visible) return;
       const patch: Partial<BroadcastControlsSnapshot> = {
-        rtmpsStatus: state.enabled
-          ? "Destination saved · " + state.status + (state.lastError ? " · " + state.lastError : "")
-          : "RTMPS disabled. Local broadcasting is unaffected.",
+        rtmpsStatus: state
+          ? state.enabled
+            ? "Destination saved · " +
+              state.status +
+              (state.lastError ? " · " + state.lastError : "")
+            : "RTMPS disabled. Local broadcasting is unaffected."
+          : "RTMPS status unavailable; check your connection.",
       };
-      if (fillForm || !rtmpsInitialized) {
-        patch.rtmpsServer = state.serverUrl || "";
+      if (state && resetForm) {
+        patch.rtmpsServer = state.serverUrl;
         patch.rtmpsFormRevision = broadcastControls.rtmpsFormRevision + 1;
-        rtmpsInitialized = true;
       }
       updateBroadcast(patch);
-    } catch {
-      if (!signal.aborted && generation === connectionGeneration && request === rtmpsRequest)
-        updateBroadcast({ rtmpsStatus: "RTMPS status unavailable; check your connection." });
-    }
+    });
   }
 
   async function saveRtmps(serverUrl: string, streamKey: string) {
-    try {
-      await post("/api/broadcast/rtmps", { serverUrl, streamKey }, "PUT", false);
-      await rtmpsQuery.invalidate();
-      await refreshRtmps(true);
-    } catch (error) {
+    await rtmpsQuery.update({ serverUrl, streamKey }).catch((error) => {
       console.warn("Could not save RTMPS settings", error);
-    }
+    });
   }
 
   async function disableRtmps() {
-    try {
-      await post("/api/broadcast/rtmps", { enabled: false }, "PUT", false);
-      await refreshRtmps(true);
-    } catch (error) {
+    await rtmpsQuery.update({ enabled: false }).catch((error) => {
       console.warn("Could not disable RTMPS", error);
-    }
+    });
   }
 
   async function setMode(mode: "chapel" | "sacrament") {
@@ -265,7 +249,8 @@ export function mountBroadcaster(
       status: broadcast.status === "live" ? `${broadcast.mode} live` : broadcast.status,
       details: association ? `Unit: ${association.unitName}. Meeting: ${association.title}.` : "",
     });
-    if (!wasVisible && broadcastControls.visible) void refreshRtmps(true);
+    if (!wasVisible && broadcastControls.visible) watchRtmps();
+    if (wasVisible && !broadcastControls.visible) rtmpsQuery.cancel();
     preview.updateState(state);
     renderPtzControls(state);
     try {
@@ -426,7 +411,7 @@ export function mountBroadcaster(
       document.documentElement.dataset.controlSessionReady = "true";
       if (recovering) {
         void refresh().catch(console.error);
-        void refreshRtmps(true);
+        watchRtmps();
       }
       if (eventStream && eventStream.readyState !== EventSource.CLOSED) return;
       eventStream?.close();
@@ -657,9 +642,6 @@ export function mountBroadcaster(
   repeat(() => {
     if (sessionReady) void refresh().catch(console.error);
   }, 30000);
-  repeat(() => {
-    if (sessionReady) void refreshRtmps();
-  }, 5000);
 
   return {
     recallPreset,
