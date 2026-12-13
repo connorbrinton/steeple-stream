@@ -3,6 +3,7 @@ import test from "node:test";
 import vm from "node:vm";
 import fs from "node:fs/promises";
 import { createCommandClient } from "../.test-build/api-client.js";
+import { createPresetRecall } from "../.test-build/preset-recall.js";
 import { initialBroadcastControls } from "../.test-build/broadcast-controls-state.js";
 
 const source = await fs.readFile(new URL("../.test-build/broadcaster.js", import.meta.url), "utf8");
@@ -43,6 +44,7 @@ function harness() {
   context.initialBroadcastControls = initialBroadcastControls;
   context.createCommandClient = (options) =>
     createCommandClient({ ...options, fetch: context.fetch });
+  context.createPresetRecall = (options) => createPresetRecall({ ...options, fetch: context.fetch });
   context.createBroadcastStateQueries = () => ({ start() {}, stop() {} });
   context.createRtmpsQuery = (_signal, write) => ({ update: write, watch() {}, cancel() {} });
   context.clientCommit = "development";
@@ -52,7 +54,7 @@ function harness() {
   context.installFrameShot = () => () => cleanup.push("frame");
   const script = source
     .replace(
-      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state|rtmps-query|broadcast-state-query|api-client).*;\n/gm,
+      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state|rtmps-query|broadcast-state-query|api-client|preset-recall|preset-store).*;\n/gm,
       "",
     )
     .replace("export function mountBroadcaster", "function mountBroadcaster")
