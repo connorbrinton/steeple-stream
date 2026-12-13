@@ -1,4 +1,5 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import type { RtmpsUpdate } from "./api-client.js";
 
 export interface RtmpsState {
   enabled: boolean;
@@ -6,8 +7,6 @@ export interface RtmpsState {
   status: string;
   lastError?: string | null;
 }
-
-type RtmpsUpdate = { serverUrl: string; streamKey: string } | { enabled: false };
 
 export function createRtmpsQuery(
   lifetime: AbortSignal,

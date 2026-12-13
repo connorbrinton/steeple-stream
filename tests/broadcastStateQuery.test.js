@@ -67,6 +67,7 @@ test("live events supersede older HTTP responses and allow subsequent refreshes"
       [true],
     );
     const refresh = h.queries.refresh();
+    await settle();
     assert.equal(h.requests.length, 3);
     h.respond(2, state("chapel"));
     await refresh;
@@ -93,6 +94,26 @@ test("disconnect cancels both requests and reconnect creates fresh queries", asy
     h.respond(2, state("sacrament"));
     await settle();
     assert.equal(h.states.at(-1).broadcast.mode, "sacrament");
+  } finally {
+    h.queries.stop();
+  }
+});
+
+test("command refresh cancels a pre-command read before fetching fresh state", async (t) => {
+  const h = harness(t);
+  try {
+    h.queries.start();
+    const refresh = h.queries.refresh();
+    await settle();
+    assert.equal(h.requests[0].signal.aborted, true);
+    assert.equal(h.requests.length, 3);
+    h.respond(0, state("chapel"));
+    h.respond(2, state("sacrament"));
+    await refresh;
+    assert.deepEqual(
+      h.states.map((value) => value.broadcast.mode),
+      ["sacrament"],
+    );
   } finally {
     h.queries.stop();
   }

@@ -116,7 +116,13 @@ function createLiveQuery<T>(
     event,
     async refresh() {
       if (!observer || lifetime.aborted) return;
-      await observer.refetch({ cancelRefetch: false });
+      // A command acknowledgement makes any pre-command read stale.
+      const current = observer;
+      await client.cancelQueries({ queryKey });
+      if (observer !== current || lifetime.aborted) return;
+      await client.invalidateQueries({ queryKey, refetchType: "none" });
+      if (observer !== current || lifetime.aborted) return;
+      await current.refetch({ cancelRefetch: false });
     },
   };
 }
