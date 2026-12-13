@@ -1,5 +1,9 @@
 import type { RecallCommand } from "./api-client.js";
-import { createPresetStore, type PresetConfiguration, type PresetSnapshot } from "./preset-store.js";
+import {
+  createPresetStore,
+  type PresetConfiguration,
+  type PresetSnapshot,
+} from "./preset-store.js";
 
 export function createPresetRecall(options: {
   lifetime: AbortSignal;
@@ -34,7 +38,12 @@ export function createPresetRecall(options: {
         storageKey,
         JSON.stringify({
           cameraReady,
-          presets: presets.map(({ id, name, group, ndiPreset }) => ({ id, name, group, ndiPreset })),
+          presets: presets.map(({ id, name, group, ndiPreset }) => ({
+            id,
+            name,
+            group,
+            ndiPreset,
+          })),
         }),
       );
     } catch {

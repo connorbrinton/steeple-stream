@@ -31,7 +31,13 @@ test("same configuration preserves pending recall; camera source changes invalid
   assert.equal(model.store.getState().currentId, null);
   assert.equal(model.configure(structuredClone(configuration)), false);
   assert.equal(model.isCurrent(request), true);
-  assert.equal(model.configure({ ...configuration, cameraControlSource: { type: "ndi", ndi: { sourceName: "other" } } }), true);
+  assert.equal(
+    model.configure({
+      ...configuration,
+      cameraControlSource: { type: "ndi", ndi: { sourceName: "other" } },
+    }),
+    true,
+  );
   assert.equal(model.isCurrent(request), false);
   assert.equal(model.store.getState().pendingId, null);
 });
@@ -44,7 +50,9 @@ function harness() {
   const persisted = new Map();
   const service = createPresetRecall({
     lifetime: lifetime.signal,
-    recall: async (command) => { commands.push(command); },
+    recall: async (command) => {
+      commands.push(command);
+    },
     refresh: async () => {},
     publish: (snapshot) => snapshots.push(snapshot),
     coordinated() {},
@@ -84,7 +92,10 @@ test("offline persistence restores only preset metadata, not pending commands or
   try {
     h.service.update(configuration);
     const saved = h.persisted.get("presets");
-    assert.deepEqual(JSON.parse(saved), { cameraReady: true, presets: [{ id: "pulpit", name: "Pulpit" }] });
+    assert.deepEqual(JSON.parse(saved), {
+      cameraReady: true,
+      presets: [{ id: "pulpit", name: "Pulpit" }],
+    });
     next.persisted.set("presets", saved);
     next.service.restore();
     assert.equal(next.snapshots.at(-1).cameraReady, true);

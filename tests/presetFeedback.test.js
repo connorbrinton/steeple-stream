@@ -44,7 +44,8 @@ function harness() {
   context.initialBroadcastControls = initialBroadcastControls;
   context.createCommandClient = (options) =>
     createCommandClient({ ...options, fetch: context.fetch });
-  context.createPresetRecall = (options) => createPresetRecall({ ...options, fetch: context.fetch });
+  context.createPresetRecall = (options) =>
+    createPresetRecall({ ...options, fetch: context.fetch });
   context.createBroadcastStateQueries = () => ({ start() {}, stop() {} });
   context.createRtmpsQuery = (_signal, write) => ({ update: write, watch() {}, cancel() {} });
   context.clientCommit = "development";

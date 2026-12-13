@@ -16,10 +16,7 @@ import {
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 import { createRtmpsQuery } from "./rtmps-query.js";
-import {
-  createBroadcastStateQueries,
-  type BroadcastState,
-} from "./broadcast-state-query.js";
+import { createBroadcastStateQueries, type BroadcastState } from "./broadcast-state-query.js";
 
 export function mountBroadcaster(
   root: ParentNode,
