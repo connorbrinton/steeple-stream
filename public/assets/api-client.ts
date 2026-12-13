@@ -32,11 +32,16 @@ export interface UnitChoice {
   name: string;
 }
 
-export type StartResult = { kind: "started" } | { kind: "unit-selection-required"; units: UnitChoice[] };
+export type StartResult =
+  | { kind: "started" }
+  | { kind: "unit-selection-required"; units: UnitChoice[] };
 type CommandOutcome = "acknowledged" | "unknown";
 
 class CommandError extends Error {
-  constructor(message: string, readonly payload: unknown) {
+  constructor(
+    message: string,
+    readonly payload: unknown,
+  ) {
     super(message);
   }
 }
@@ -46,7 +51,8 @@ function unitChoices(value: unknown): UnitChoice[] | null {
     return null;
   const units: UnitChoice[] = [];
   for (const unit of value.units) {
-    if (!isRecord(unit) || typeof unit.id !== "string" || typeof unit.name !== "string") return null;
+    if (!isRecord(unit) || typeof unit.id !== "string" || typeof unit.name !== "string")
+      return null;
     units.push({ id: unit.id, name: unit.name });
   }
   return units;

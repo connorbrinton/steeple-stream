@@ -110,7 +110,10 @@ test("command refresh cancels a pre-command read before fetching fresh state", a
     h.respond(0, state("chapel"));
     h.respond(2, state("sacrament"));
     await refresh;
-    assert.deepEqual(h.states.map((value) => value.broadcast.mode), ["sacrament"]);
+    assert.deepEqual(
+      h.states.map((value) => value.broadcast.mode),
+      ["sacrament"],
+    );
   } finally {
     h.queries.stop();
   }

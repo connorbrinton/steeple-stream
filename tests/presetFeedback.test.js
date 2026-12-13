@@ -41,7 +41,8 @@ function harness() {
   });
   // Manual controls and framing are exercised separately; stub their installers here.
   context.initialBroadcastControls = initialBroadcastControls;
-  context.createCommandClient = (options) => createCommandClient({ ...options, fetch: context.fetch });
+  context.createCommandClient = (options) =>
+    createCommandClient({ ...options, fetch: context.fetch });
   context.createBroadcastStateQueries = () => ({ start() {}, stop() {} });
   context.createRtmpsQuery = (_signal, write) => ({ update: write, watch() {}, cancel() {} });
   context.clientCommit = "development";

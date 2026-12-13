@@ -15,8 +15,13 @@ function harness() {
       new Promise((resolve, reject) => requests.push({ path, options, resolve, reject })),
   });
   return {
-    client, lifetime, requests, notifications,
-    setToken: (value) => { token = value; },
+    client,
+    lifetime,
+    requests,
+    notifications,
+    setToken: (value) => {
+      token = value;
+    },
   };
 }
 

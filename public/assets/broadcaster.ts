@@ -47,7 +47,11 @@ export function mountBroadcaster(
   };
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
   let broadcastControls = initialBroadcastControls();
-  const commands = createCommandClient({ lifetime: signal, csrfToken: () => csrfToken, notify: alert });
+  const commands = createCommandClient({
+    lifetime: signal,
+    csrfToken: () => csrfToken,
+    notify: alert,
+  });
   const rtmpsQuery = createRtmpsQuery(signal, commands.updateRtmps);
 
   function updateBroadcast(patch: Partial<BroadcastControlsSnapshot>) {
