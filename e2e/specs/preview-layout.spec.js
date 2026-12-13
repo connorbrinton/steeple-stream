@@ -19,8 +19,7 @@ for (const forceFallback of [false, true]) {
           });
         }
         await page.goto("/broadcasts/stakecenter/broadcaster");
-        await page.evaluate((height) => {
-          const panel = document.querySelector(".operator-panel");
+        await page.locator(".operator-panel").evaluate((panel, height) => {
           panel.style.height = `${height}px`;
           panel.style.overflow = "hidden";
         }, contentHeight);
