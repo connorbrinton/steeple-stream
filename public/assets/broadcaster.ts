@@ -6,6 +6,7 @@ import {
   workerCommit,
 } from "./application-updates.js";
 import { connection } from "./connection.js";
+import { createCommandClient } from "./api-client.js";
 import {
   initialBroadcastControls,
   type BroadcastControlsSnapshot,
@@ -18,14 +19,6 @@ import {
   type BroadcastState,
   type ControlPreset,
 } from "./broadcast-state-query.js";
-
-function isUnitSelection(
-  value: unknown,
-): value is { code: "unit-selection-required"; units: Array<{ id: string; name: string }> } {
-  if (!value || typeof value !== "object") return false;
-  const payload = value as { code?: unknown; units?: unknown };
-  return payload.code === "unit-selection-required" && Array.isArray(payload.units);
-}
 
 export function mountBroadcaster(
   root: ParentNode,
@@ -54,9 +47,8 @@ export function mountBroadcaster(
   };
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
   let broadcastControls = initialBroadcastControls();
-  const rtmpsQuery = createRtmpsQuery(signal, (body) =>
-    post("/api/broadcast/rtmps", body, "PUT", false),
-  );
+  const commands = createCommandClient({ lifetime: signal, csrfToken: () => csrfToken, notify: alert });
+  const rtmpsQuery = createRtmpsQuery(signal, commands.updateRtmps);
 
   function updateBroadcast(patch: Partial<BroadcastControlsSnapshot>) {
     if (signal.aborted) return;
@@ -98,11 +90,11 @@ export function mountBroadcaster(
   }
 
   async function setMode(mode: "chapel" | "sacrament") {
-    await post("/api/broadcast/mode", { mode }).catch(console.warn);
+    await commands.setMode(mode).then(refresh).catch(console.warn);
   }
 
   async function endBroadcast() {
-    await post("/api/broadcast/end").catch(console.warn);
+    await commands.end().then(refresh).catch(console.warn);
   }
 
   let csrfToken = "";
@@ -138,52 +130,17 @@ export function mountBroadcaster(
   }
   let manualSourceSignature = "";
 
-  async function post(
-    url,
-    body = {},
-    method: "POST" | "PUT" = "POST",
-    refreshAfter = true,
-    awaitRecallEvent = false,
-  ) {
-    if (signal.aborted) throw new Error("Broadcaster is unmounted");
-    if (!csrfToken) {
-      alert("Connecting to camera control. Check your connection and try again.");
-      throw new Error("Not connected to camera control");
-    }
-    const response = await fetch(url, {
-      method,
-      headers: { "content-type": "application/json", "x-steeple-csrf": csrfToken },
-      body: JSON.stringify(body),
-      signal: requestSignal(5000),
-    }).catch((error) => {
-      if (signal.aborted) throw error;
-      if (awaitRecallEvent) return null;
-      alert("Could not send the request. Check your connection and try again.");
-      throw error;
-    });
-    if (signal.aborted || !response) return null;
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({ error: response.statusText }));
-      if (signal.aborted) return null;
-      if (payload.code === "unit-selection-required")
-        throw Object.assign(new Error(payload.error), { payload });
-      alert(payload.error);
-      throw new Error(payload.error);
-    }
-    const payload = await response.json().catch(() => null);
-    if (!signal.aborted && method === "POST" && refreshAfter) await refresh();
-    return payload;
-  }
-
   async function startBroadcast(unitId?: string) {
     try {
-      await post("/api/broadcast/start", unitId ? { unitId } : {});
+      const result = await commands.start(unitId);
+      if (result.kind === "unit-selection-required") {
+        updateBroadcast({ units: result.units });
+        return;
+      }
       updateBroadcast({ units: null });
+      await refresh();
     } catch (error) {
-      if (signal.aborted) return;
-      const payload = error instanceof Error && "payload" in error ? error.payload : null;
-      if (!isUnitSelection(payload)) return;
-      updateBroadcast({ units: payload.units });
+      if (!signal.aborted) console.warn("Could not start broadcast", error);
     }
   }
 
@@ -333,20 +290,14 @@ export function mountBroadcaster(
       pendingSmoothRecall = { operationId, finish };
       statusTimer = setTimeout(() => void checkResult(), 6500);
       try {
-        await post(
-          "/api/ptz/recall",
-          { presetId, mode: "smooth", operationId },
-          "POST",
-          false,
-          true,
-        );
+        await commands.recall({ presetId, mode: "smooth", operationId });
       } catch {
         finish(null);
       }
       return;
     }
     try {
-      await post("/api/ptz/recall", { presetId, mode: "native" }, "POST", false);
+      await commands.recall({ presetId, mode: "native" });
       if (signal.aborted || request !== latestRecall) return;
       pendingId = null;
       recentId = presetId;
