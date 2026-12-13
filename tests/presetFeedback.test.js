@@ -49,8 +49,12 @@ function harness() {
   context.createBroadcasterSession = () => ({
     csrfToken: () => "test",
     isReady: () => false,
-    start() { intervals.add("session"); },
-    dispose() { intervals.delete("session"); },
+    start() {
+      intervals.add("session");
+    },
+    dispose() {
+      intervals.delete("session");
+    },
   });
   context.createBroadcastStateQueries = () => ({ start() {}, stop() {} });
   context.createRtmpsQuery = (_signal, write) => ({ update: write, watch() {}, cancel() {} });

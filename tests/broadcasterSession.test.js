@@ -29,7 +29,9 @@ function harness() {
       getStatus: () => status,
       subscribe(callback) {
         listener = callback;
-        return () => { listener = undefined; };
+        return () => {
+          listener = undefined;
+        };
       },
       check: async () => {},
     },
@@ -47,13 +49,23 @@ function harness() {
       currentPreset: (value) => received.push(value),
       recallResult: (id, error) => received.push({ id, error }),
     },
-    ready() { readyCount++; },
-    disconnected() { disconnects++; },
+    ready() {
+      readyCount++;
+    },
+    disconnected() {
+      disconnects++;
+    },
     readinessChanged: (value) => readiness.push(value),
-    redirect() { redirects++; },
+    redirect() {
+      redirects++;
+    },
   });
   return {
-    session, requests, streams, received, readiness,
+    session,
+    requests,
+    streams,
+    received,
+    readiness,
     redirects: () => redirects,
     readyCount: () => readyCount,
     disconnects: () => disconnects,

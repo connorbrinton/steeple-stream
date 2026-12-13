@@ -77,14 +77,18 @@ export function createBroadcasterSession(options: SessionOptions) {
     const eventSignal = streamLifetime.signal;
     const active = () => ready && !signal.aborted && stream === events && !eventSignal.aborted;
     function listen(name: string, handler: (value: unknown) => void) {
-      events.addEventListener(name, (event: MessageEvent) => {
-        if (!active()) return;
-        try {
-          handler(JSON.parse(event.data));
-        } catch (error) {
-          console.warn("Invalid broadcaster event", name, error);
-        }
-      }, { signal: eventSignal });
+      events.addEventListener(
+        name,
+        (event: MessageEvent) => {
+          if (!active()) return;
+          try {
+            handler(JSON.parse(event.data));
+          } catch (error) {
+            console.warn("Invalid broadcaster event", name, error);
+          }
+        },
+        { signal: eventSignal },
+      );
     }
     listen("state", options.events.state);
     listen("health", options.events.health);
@@ -96,16 +100,23 @@ export function createBroadcasterSession(options: SessionOptions) {
         options.events.currentPreset(value.presetId);
     });
     listen("preset-recall-result", (value) => {
-      if (isRecord(value) && typeof value.operationId === "string" &&
-          (typeof value.error === "string" || value.error === null))
+      if (
+        isRecord(value) &&
+        typeof value.operationId === "string" &&
+        (typeof value.error === "string" || value.error === null)
+      )
         options.events.recallResult(value.operationId, value.error);
     });
-    events.addEventListener("error", () => {
-      if (!active()) return;
-      options.events.currentPreset(null);
-      void options.connection.check();
-      void connect();
-    }, { signal: eventSignal });
+    events.addEventListener(
+      "error",
+      () => {
+        if (!active()) return;
+        options.events.currentPreset(null);
+        void options.connection.check();
+        void connect();
+      },
+      { signal: eventSignal },
+    );
   }
 
   async function connect() {
@@ -141,7 +152,12 @@ export function createBroadcasterSession(options: SessionOptions) {
       console.warn("Camera control not yet reachable", error);
     } finally {
       pending = false;
-      if (current !== generation && options.connection.getStatus() === "reachable" && !signal.aborted && !signingIn)
+      if (
+        current !== generation &&
+        options.connection.getStatus() === "reachable" &&
+        !signal.aborted &&
+        !signingIn
+      )
         void connect();
     }
   }
