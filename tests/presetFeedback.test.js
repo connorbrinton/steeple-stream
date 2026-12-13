@@ -40,6 +40,7 @@ function harness() {
   });
   // Manual controls and framing are exercised separately; stub their installers here.
   context.initialBroadcastControls = initialBroadcastControls;
+  context.createBroadcastStateQueries = () => ({ start() {}, stop() {} });
   context.createRtmpsQuery = (_signal, write) => ({ update: write, watch() {}, cancel() {} });
   context.clientCommit = "development";
   context.shortCommit = (revision) => revision;
@@ -48,7 +49,7 @@ function harness() {
   context.installFrameShot = () => () => cleanup.push("frame");
   const script = source
     .replace(
-      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state|rtmps-query).*;\n/gm,
+      /^import .*(manual-camera|frame-shot|connection|application-updates|broadcast-controls-state|rtmps-query|broadcast-state-query).*;\n/gm,
       "",
     )
     .replace("export function mountBroadcaster", "function mountBroadcaster")
@@ -134,7 +135,7 @@ test("failed requests clear pending feedback and keep the existing alert behavio
 
 test("disposing the broadcaster clears polling and ignores a late preset response", async () => {
   const h = harness();
-  assert.equal(h.intervals.size, 2);
+  assert.equal(h.intervals.size, 1);
   const pending = h.context.recallPreset("pulpit");
   h.controller.dispose();
   h.controller.dispose();
