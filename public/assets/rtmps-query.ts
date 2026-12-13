@@ -68,14 +68,19 @@ export function createRtmpsQuery(
     unsubscribe = observer.subscribe((result) => {
       if (lifetime.aborted || writing || result.isFetching) return;
       if (result.isError) publish(null, false);
-      else if (result.data && (resetForm || result.data !== lastResult || result.dataUpdatedAt !== lastUpdated)) {
+      else if (
+        result.data &&
+        (resetForm || result.data !== lastResult || result.dataUpdatedAt !== lastUpdated)
+      ) {
         lastResult = result.data;
         lastUpdated = result.dataUpdatedAt;
         publish(result.data, resetForm);
         resetForm = false;
       }
     });
-    resetAfterWrite = () => { resetForm = true; };
+    resetAfterWrite = () => {
+      resetForm = true;
+    };
   }
 
   let resetAfterWrite = () => {};

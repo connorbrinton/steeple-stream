@@ -66,7 +66,9 @@ export function mountBroadcaster(
       const patch: Partial<BroadcastControlsSnapshot> = {
         rtmpsStatus: state
           ? state.enabled
-            ? "Destination saved · " + state.status + (state.lastError ? " · " + state.lastError : "")
+            ? "Destination saved · " +
+              state.status +
+              (state.lastError ? " · " + state.lastError : "")
             : "RTMPS disabled. Local broadcasting is unaffected."
           : "RTMPS status unavailable; check your connection.",
       };
