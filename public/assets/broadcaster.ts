@@ -7,6 +7,8 @@ import {
 } from "./application-updates.js";
 import { connection } from "./connection.js";
 import { createCommandClient } from "./api-client.js";
+import { createPresetRecall } from "./preset-recall.js";
+import type { PresetSnapshot } from "./preset-store.js";
 import {
   initialBroadcastControls,
   type BroadcastControlsSnapshot,
@@ -17,7 +19,6 @@ import { createRtmpsQuery } from "./rtmps-query.js";
 import {
   createBroadcastStateQueries,
   type BroadcastState,
-  type ControlPreset,
 } from "./broadcast-state-query.js";
 
 export function mountBroadcaster(
@@ -27,14 +28,7 @@ export function mountBroadcaster(
     updateHealth(ingest: unknown): void;
     setCoordinatedRecall(enabled: boolean): void;
   },
-  publishPresets: (snapshot: {
-    presets: ControlPreset[];
-    cameraReady: boolean;
-    pendingId: string | null;
-    recentId: string | null;
-    currentId: string | null;
-    request: number;
-  }) => void,
+  publishPresets: (snapshot: PresetSnapshot) => void,
   publishBroadcast: (snapshot: BroadcastControlsSnapshot) => void,
 ) {
   const signalController = new AbortController();
@@ -106,32 +100,19 @@ export function mountBroadcaster(
   let sessionPending = false;
   let connectionGeneration = 0;
   let signInPending = false;
-  const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
-  let presetSignature = "";
-  let latestRecall = 0;
-  let pendingSmoothRecall: { operationId: string; finish(error: string | null): void } | null =
-    null;
-  let currentPresetId: string | null = null;
-  let presets: ControlPreset[] = [];
-  let cameraReady = false;
-  let pendingId: string | null = null;
-  let recentId: string | null = null;
-  let visibleCurrentId: string | null = null;
-  function publish() {
-    publishPresets({
-      presets,
-      cameraReady,
-      pendingId,
-      recentId,
-      currentId: visibleCurrentId,
-      request: latestRecall,
-    });
-  }
-  function clearRecent(request: number) {
-    if (signal.aborted || request !== latestRecall) return;
-    recentId = null;
-    publish();
-  }
+  const presetRecall = createPresetRecall({
+    lifetime: signal,
+    recall: commands.recall,
+    refresh,
+    publish: publishPresets,
+    coordinated: (enabled) => preview.setCoordinatedRecall(enabled),
+    notify: alert,
+    storage: {
+      getItem: (key) => localStorage.getItem(key),
+      setItem: (key, value) => localStorage.setItem(key, value),
+    },
+    storageKey: `steeple:camera-presets:${location.pathname}`,
+  });
   let manualSourceSignature = "";
 
   async function startBroadcast(unitId?: string) {
@@ -199,138 +180,7 @@ export function mountBroadcaster(
     if (!wasVisible && broadcastControls.visible) watchRtmps();
     if (wasVisible && !broadcastControls.visible) rtmpsQuery.cancel();
     preview.updateState(state);
-    renderPtzControls(state);
-    try {
-      localStorage.setItem(
-        presetStorageKey,
-        JSON.stringify({
-          cameraReady: Boolean(
-            state.cameraControlSource?.ndi?.sourceName ||
-            (state.source?.type === "ndi" && state.source?.ndi?.sourceName),
-          ),
-          presets: state.ptz.presets.map((preset) => ({
-            id: preset.id,
-            name: preset.name,
-            group: preset.group,
-            ndiPreset: preset.ndiPreset,
-          })),
-        }),
-      );
-    } catch {
-      // Storage may be unavailable; online controls still work.
-    }
-  }
-
-  let coordinatedRecall = false;
-  function renderPtzControls(
-    state: Pick<BroadcastState, "ptz" | "cameraReady" | "cameraControlSource" | "source">,
-  ) {
-    coordinatedRecall = state.ptz.coordinatedRecall === true;
-    preview.setCoordinatedRecall(coordinatedRecall);
-    const ready =
-      typeof state.cameraReady === "boolean"
-        ? state.cameraReady
-        : Boolean(
-            state.cameraControlSource?.ndi?.sourceName ||
-            (state.source?.type === "ndi" && state.source?.ndi?.sourceName),
-          );
-    const signature = JSON.stringify([
-      state.ptz.presets,
-      ready,
-      state.cameraControlSource || state.source,
-    ]);
-    if (signature === presetSignature) return;
-    presetSignature = signature;
-    latestRecall++;
-    pendingSmoothRecall?.finish(null);
-    presets = state.ptz.presets;
-    cameraReady = ready;
-    pendingId = recentId = null;
-    renderCurrentPreset();
-  }
-
-  async function recallPreset(presetId: string, hasPosition = false) {
-    if (signal.aborted) return;
-    const request = ++latestRecall;
-    const smooth = hasPosition && coordinatedRecall;
-    pendingSmoothRecall?.finish(null);
-    pendingId = presetId;
-    recentId = visibleCurrentId = null;
-    publish();
-    if (smooth) {
-      const operationId = crypto.randomUUID();
-      const finish = (error: string | null) => {
-        clearTimeout(timer);
-        clearTimeout(statusTimer);
-        if (pendingSmoothRecall?.operationId !== operationId) return;
-        pendingSmoothRecall = null;
-        if (signal.aborted || request !== latestRecall) return;
-        pendingId = null;
-        renderCurrentPreset();
-        if (error) alert(error);
-      };
-      let statusTimer: ReturnType<typeof setTimeout>;
-      const checkResult = async () => {
-        try {
-          const response = await fetch(`/api/ptz/recall/${operationId}`, {
-            cache: "no-store",
-            signal: requestSignal(2500),
-          });
-          if (response.status === 200) {
-            const { error } = await response.json();
-            finish(error);
-          }
-        } catch {
-          // A transient status request failure can recover on the next check.
-        } finally {
-          if (!signal.aborted && pendingSmoothRecall?.operationId === operationId)
-            statusTimer = setTimeout(() => void checkResult(), 2500);
-        }
-      };
-      const timer = setTimeout(
-        () => finish("Camera recall result was not received. Check the preview before retrying."),
-        65000,
-      );
-      pendingSmoothRecall = { operationId, finish };
-      statusTimer = setTimeout(() => void checkResult(), 6500);
-      try {
-        await commands.recall({ presetId, mode: "smooth", operationId });
-      } catch {
-        finish(null);
-      }
-      return;
-    }
-    try {
-      await commands.recall({ presetId, mode: "native" });
-      if (signal.aborted || request !== latestRecall) return;
-      pendingId = null;
-      recentId = presetId;
-      publish();
-      refresh().catch(console.error);
-    } catch {
-      if (signal.aborted || request !== latestRecall) return;
-      pendingId = null;
-      publish();
-    }
-  }
-
-  function renderCurrentPreset() {
-    visibleCurrentId = pendingId ? null : currentPresetId;
-    publish();
-  }
-
-  /** Show last-known controls before making a network request. */
-  function restorePresets() {
-    try {
-      const snapshot = JSON.parse(localStorage.getItem(presetStorageKey) || "null");
-      if (!snapshot || !Array.isArray(snapshot.presets)) return;
-      renderPtzControls({
-        ptz: { presets: snapshot.presets },
-        cameraReady: snapshot.cameraReady === true,
-      });
-    } catch {
-      // An absent or invalid snapshot should not interfere with startup.
-    }
+    presetRecall.update(state);
   }
 
   /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
@@ -373,24 +223,21 @@ export function mountBroadcaster(
         "preset-recall-result",
         (event) => {
           const { operationId, error } = JSON.parse(event.data);
-          const pending = pendingSmoothRecall;
-          if (pending && pending.operationId === operationId) pending.finish(error);
+          presetRecall.result(operationId, error);
         },
         { signal },
       );
       events.addEventListener(
         "camera-preset",
         (event) => {
-          currentPresetId = JSON.parse(event.data).presetId;
-          renderCurrentPreset();
+          presetRecall.current(JSON.parse(event.data).presetId);
         },
         { signal },
       );
       events.addEventListener(
         "error",
         () => {
-          currentPresetId = null;
-          renderCurrentPreset();
+          presetRecall.current(null);
           void connection.check();
           if (events.readyState === EventSource.CLOSED) void connect();
           else if (sessionReady) void connect();
@@ -436,8 +283,7 @@ export function mountBroadcaster(
     rtmpsQuery.cancel();
     delete document.documentElement.dataset.controlSessionReady;
     updateBroadcast({ status: "Disconnected · retrying", statusVisible: true });
-    currentPresetId = null;
-    renderCurrentPreset();
+    presetRecall.current(null);
   }
 
   const diagnosticsDialog = root.querySelector<HTMLDialogElement>("#diagnostics-dialog")!;
@@ -570,7 +416,7 @@ export function mountBroadcaster(
   );
 
   publishBroadcast(broadcastControls);
-  restorePresets();
+  presetRecall.restore();
   const disposeManual = installManualCamera(() => csrfToken);
   const disposeFrame = installFrameShot(adminPreview, () => csrfToken);
   const unsubscribeConnection = connection.subscribe((status) => {
@@ -584,8 +430,8 @@ export function mountBroadcaster(
   }, 8000);
 
   return {
-    recallPreset,
-    clearRecent,
+    recallPreset: presetRecall.recallPreset,
+    clearRecent: presetRecall.clearRecent,
     startBroadcast,
     setMode,
     endBroadcast,
@@ -600,7 +446,7 @@ export function mountBroadcaster(
       unsubscribeConnection();
       eventStream?.close();
       for (const timer of intervals) clearInterval(timer);
-      pendingSmoothRecall?.finish(null);
+      presetRecall.dispose();
       disposeManual?.();
       disposeFrame?.();
       if (diagnosticsDialog.open) diagnosticsDialog.close();
