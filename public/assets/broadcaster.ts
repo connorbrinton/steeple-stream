@@ -6,6 +6,7 @@ import {
   workerCommit,
 } from "./application-updates.js";
 import { connection } from "./connection.js";
+import { createBroadcasterSession } from "./broadcaster-session.js";
 import { createCommandClient } from "./api-client.js";
 import { createPresetRecall } from "./preset-recall.js";
 import type { PresetSnapshot } from "./preset-store.js";
@@ -31,16 +32,11 @@ export function mountBroadcaster(
   const signalController = new AbortController();
   const { signal } = signalController;
   const requestSignal = (ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
-  let eventStream: EventSource | undefined;
-  const intervals: ReturnType<typeof setInterval>[] = [];
-  const repeat = (callback: () => void, ms: number) => {
-    intervals.push(setInterval(callback, ms));
-  };
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
   let broadcastControls = initialBroadcastControls();
   const commands = createCommandClient({
     lifetime: signal,
-    csrfToken: () => csrfToken,
+    csrfToken: () => session.csrfToken(),
     notify: alert,
   });
   const rtmpsQuery = createRtmpsQuery(signal, commands.updateRtmps);
@@ -52,9 +48,9 @@ export function mountBroadcaster(
   }
 
   function watchRtmps() {
-    if (signal.aborted || !sessionReady || !broadcastControls.visible) return;
+    if (signal.aborted || !session.isReady() || !broadcastControls.visible) return;
     rtmpsQuery.watch((state, resetForm) => {
-      if (signal.aborted || !sessionReady || !broadcastControls.visible) return;
+      if (signal.aborted || !session.isReady() || !broadcastControls.visible) return;
       const patch: Partial<BroadcastControlsSnapshot> = {
         rtmpsStatus: state
           ? state.enabled
@@ -92,11 +88,6 @@ export function mountBroadcaster(
     await commands.end().then(refresh).catch(console.warn);
   }
 
-  let csrfToken = "";
-  let sessionReady = false;
-  let sessionPending = false;
-  let connectionGeneration = 0;
-  let signInPending = false;
   const presetRecall = createPresetRecall({
     lifetime: signal,
     recall: commands.recall,
@@ -126,28 +117,15 @@ export function mountBroadcaster(
     }
   }
 
-  function redirectIfSignedOut(response: Response): boolean {
-    // A manual fetch exposes Cloudflare Access's cross-origin login redirect
-    // as an opaque redirect, without trying to follow it through CORS.
-    if (signal.aborted) return true;
-    if (response.status !== 401 && response.type !== "opaqueredirect") return false;
-    if (!signInPending) {
-      signInPending = true;
-      const returnTo = encodeURIComponent(location.pathname + location.search);
-      location.replace(`/auth/login?returnTo=${returnTo}`);
-    }
-    return true;
-  }
-
   const stateQueries = createBroadcastStateQueries(signal, {
     state: (state) => {
-      if (sessionReady) renderState(state);
+      if (session.isReady()) renderState(state);
     },
     health: (health) => {
-      if (sessionReady) preview.updateHealth(health.ingest);
+      if (session.isReady()) preview.updateHealth(health.ingest);
     },
     response: (response) => {
-      if (redirectIfSignedOut(response)) throw new Error("Authentication required");
+      if (session.redirectIfSignedOut(response)) throw new Error("Authentication required");
     },
   });
 
@@ -180,108 +158,42 @@ export function mountBroadcaster(
     presetRecall.update(state);
   }
 
-  /** Reauthenticate only when reachable; don't redirect due to network timeouts. */
-  async function connect() {
-    if (signal.aborted || sessionPending || signInPending) return;
-    sessionPending = true;
-    const generation = connectionGeneration;
-    try {
-      const response = await fetch("/api/session", {
-        cache: "no-store",
-        redirect: "manual",
-        signal: requestSignal(6000),
-      });
-      if (generation !== connectionGeneration || redirectIfSignedOut(response)) return;
-      if (!response.ok) throw new Error(`Session request failed: ${response.status}`);
-      const principal = await response.json();
-      if (signal.aborted || generation !== connectionGeneration) return;
-      csrfToken = principal.csrfToken;
-      const recovering = !sessionReady;
-      sessionReady = true;
-      document.documentElement.dataset.controlSessionReady = "true";
-      if (recovering) {
-        stateQueries.start();
-        watchRtmps();
+  const session = createBroadcasterSession({
+    connection,
+    focusTarget: window,
+    ready() {
+      stateQueries.start();
+      watchRtmps();
+    },
+    disconnected() {
+      stateQueries.stop();
+      rtmpsQuery.cancel();
+      updateBroadcast({ status: "Disconnected · retrying", statusVisible: true });
+      presetRecall.current(null);
+    },
+    readinessChanged(ready) {
+      const dataset = document.documentElement.dataset;
+      if (ready) dataset.controlSessionReady = "true";
+      else {
+        if (dataset.controlSessionReady === "true" && !signal.aborted)
+          window.dispatchEvent(new Event("camera-connection-lost"));
+        delete dataset.controlSessionReady;
       }
-      if (eventStream && eventStream.readyState !== EventSource.CLOSED) return;
-      eventStream?.close();
-
-      const events = new EventSource("/api/events");
-      eventStream = events;
-      events.addEventListener(
-        "version",
-        (event) => {
-          const { commit } = JSON.parse(event.data);
-          if (typeof commit === "string" && commit !== clientCommit) checkForApplicationUpdate();
-        },
-        { signal },
-      );
-      events.addEventListener(
-        "preset-recall-result",
-        (event) => {
-          const { operationId, error } = JSON.parse(event.data);
-          presetRecall.result(operationId, error);
-        },
-        { signal },
-      );
-      events.addEventListener(
-        "camera-preset",
-        (event) => {
-          presetRecall.current(JSON.parse(event.data).presetId);
-        },
-        { signal },
-      );
-      events.addEventListener(
-        "error",
-        () => {
-          presetRecall.current(null);
-          void connection.check();
-          if (events.readyState === EventSource.CLOSED) void connect();
-          else if (sessionReady) void connect();
-        },
-        { signal },
-      );
-      events.addEventListener(
-        "state",
-        (event) => {
-          if (sessionReady) stateQueries.stateEvent(JSON.parse(event.data));
-        },
-        { signal },
-      );
-      events.addEventListener(
-        "health",
-        (event) => {
-          if (!sessionReady) return;
-          stateQueries.healthEvent(JSON.parse(event.data));
-        },
-        { signal },
-      );
-    } catch (error) {
-      if (signal.aborted || generation !== connectionGeneration) return;
-      markDisconnected(false);
-      console.warn("Camera control not yet reachable", error);
-    } finally {
-      sessionPending = false;
-      if (
-        generation !== connectionGeneration &&
-        connection.getStatus() === "reachable" &&
-        !signal.aborted
-      )
-        void connect();
-    }
-  }
-
-  function markDisconnected(invalidate = true) {
-    if (invalidate) connectionGeneration++;
-    if (sessionReady) window.dispatchEvent(new Event("camera-connection-lost"));
-    csrfToken = "";
-    sessionReady = false;
-    stateQueries.stop();
-    rtmpsQuery.cancel();
-    delete document.documentElement.dataset.controlSessionReady;
-    updateBroadcast({ status: "Disconnected · retrying", statusVisible: true });
-    presetRecall.current(null);
-  }
+    },
+    redirect() {
+      const returnTo = encodeURIComponent(location.pathname + location.search);
+      location.replace(`/auth/login?returnTo=${returnTo}`);
+    },
+    events: {
+      state: stateQueries.stateEvent,
+      health: stateQueries.healthEvent,
+      version(commit) {
+        if (commit !== clientCommit) checkForApplicationUpdate();
+      },
+      currentPreset: presetRecall.current,
+      recallResult: presetRecall.result,
+    },
+  });
 
   const diagnosticsDialog = root.querySelector<HTMLDialogElement>("#diagnostics-dialog")!;
   const diagnosticsOpen = root.querySelector<HTMLButtonElement>("#diagnostics-open")!;
@@ -414,17 +326,9 @@ export function mountBroadcaster(
 
   publishBroadcast(broadcastControls);
   presetRecall.restore();
-  const disposeManual = installManualCamera(() => csrfToken);
-  const disposeFrame = installFrameShot(adminPreview, () => csrfToken);
-  const unsubscribeConnection = connection.subscribe((status) => {
-    if (status === "unreachable") markDisconnected();
-    if (status === "reachable") void connect();
-  });
-  void connect();
-  window.addEventListener("focus", () => void connect(), { signal });
-  repeat(() => {
-    if (!sessionReady) void connect();
-  }, 8000);
+  const disposeManual = installManualCamera(() => session.csrfToken());
+  const disposeFrame = installFrameShot(adminPreview, () => session.csrfToken());
+  session.start();
 
   return {
     recallPreset: presetRecall.recallPreset,
@@ -440,14 +344,11 @@ export function mountBroadcaster(
       signalController.abort();
       stateQueries.stop();
       rtmpsQuery.cancel();
-      unsubscribeConnection();
-      eventStream?.close();
-      for (const timer of intervals) clearInterval(timer);
+      session.dispose();
       presetRecall.dispose();
       disposeManual?.();
       disposeFrame?.();
       if (diagnosticsDialog.open) diagnosticsDialog.close();
-      delete document.documentElement.dataset.controlSessionReady;
     },
   };
 }
