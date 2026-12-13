@@ -69,19 +69,22 @@ function createLiveQuery<T>(
   lifetime: AbortSignal,
 ) {
   const queryKey = ["broadcaster", key] as const;
-  const observer = new QueryObserver(client, {
+  const options = {
     queryKey,
-    queryFn: ({ signal }) => read(AbortSignal.any([signal, lifetime, AbortSignal.timeout(6000)])),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      read(AbortSignal.any([signal, lifetime, AbortSignal.timeout(6000)])),
     staleTime: 0,
     refetchInterval: 30000,
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: false,
-  });
+  };
+  let observer: QueryObserver<T> | undefined;
   let unsubscribe: (() => void) | undefined;
   let previous: T | undefined;
 
   function start() {
     if (unsubscribe || lifetime.aborted) return;
+    observer = new QueryObserver<T>(client, options);
     unsubscribe = observer.subscribe((result) => {
       if (lifetime.aborted || result.data === undefined || result.data === previous) return;
       previous = result.data;
@@ -92,6 +95,7 @@ function createLiveQuery<T>(
   function stop() {
     unsubscribe?.();
     unsubscribe = undefined;
+    observer = undefined;
     previous = undefined;
     void client.cancelQueries({ queryKey });
     client.removeQueries({ queryKey });
@@ -101,7 +105,7 @@ function createLiveQuery<T>(
     if (!unsubscribe || lifetime.aborted) return;
     // Cancellation is synchronous with respect to the query retryer. A late
     // HTTP response cannot subsequently publish over the event.
-    void client.cancelQueries({ queryKey }, { revert: false, silent: true });
+    void client.cancelQueries({ queryKey });
     client.setQueryData(queryKey, value);
   }
 
@@ -110,7 +114,7 @@ function createLiveQuery<T>(
     stop,
     event,
     async refresh() {
-      if (!unsubscribe || lifetime.aborted) return;
+      if (!observer || lifetime.aborted) return;
       await observer.refetch({ cancelRefetch: false });
     },
   };
