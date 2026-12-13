@@ -10,8 +10,11 @@ function harness(t) {
   const requests = [];
   const states = [];
   const health = [];
-  t.mock.method(globalThis, "fetch", (path, options) =>
-    new Promise((resolve) => requests.push({ path, signal: options.signal, resolve })),
+  t.mock.method(
+    globalThis,
+    "fetch",
+    (path, options) =>
+      new Promise((resolve) => requests.push({ path, signal: options.signal, resolve })),
   );
   const queries = createBroadcastStateQueries(new AbortController().signal, {
     state: (value) => states.push(value),
@@ -27,7 +30,10 @@ test("state and health start independently; slow health does not block controls"
   const h = harness(t);
   try {
     h.queries.start();
-    assert.deepEqual(h.requests.map((request) => request.path), ["/api/state", "/api/health"]);
+    assert.deepEqual(
+      h.requests.map((request) => request.path),
+      ["/api/state", "/api/health"],
+    );
     h.respond(0, state("chapel"));
     await h.settle();
     assert.equal(h.states.at(-1).broadcast.mode, "chapel");
@@ -51,8 +57,14 @@ test("live events supersede older HTTP responses and allow subsequent refreshes"
     h.respond(0, state("chapel"));
     h.respond(1, { ingest: { ready: false } });
     await h.settle();
-    assert.deepEqual(h.states.map((value) => value.broadcast.mode), ["sacrament"]);
-    assert.deepEqual(h.health.map((value) => value.ingest.ready), [true]);
+    assert.deepEqual(
+      h.states.map((value) => value.broadcast.mode),
+      ["sacrament"],
+    );
+    assert.deepEqual(
+      h.health.map((value) => value.ingest.ready),
+      [true],
+    );
     const refresh = h.queries.refresh();
     assert.equal(h.requests.length, 3);
     h.respond(2, state("chapel"));

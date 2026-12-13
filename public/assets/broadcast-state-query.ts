@@ -48,7 +48,8 @@ export function decodeBroadcastState(value: unknown): BroadcastState {
     !isRecord(value.ptz) ||
     !Array.isArray(value.ptz.presets) ||
     !value.ptz.presets.every(
-      (preset) => isRecord(preset) && typeof preset.id === "string" && typeof preset.name === "string",
+      (preset) =>
+        isRecord(preset) && typeof preset.id === "string" && typeof preset.name === "string",
     )
   )
     throw new Error("Invalid broadcast state");

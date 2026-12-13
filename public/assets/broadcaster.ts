@@ -13,7 +13,11 @@ import {
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 import { createRtmpsQuery } from "./rtmps-query.js";
-import { createBroadcastStateQueries, type BroadcastState, type ControlPreset } from "./broadcast-state-query.js";
+import {
+  createBroadcastStateQueries,
+  type BroadcastState,
+  type ControlPreset,
+} from "./broadcast-state-query.js";
 
 function isUnitSelection(
   value: unknown,
@@ -257,7 +261,9 @@ export function mountBroadcaster(
   }
 
   let coordinatedRecall = false;
-  function renderPtzControls(state: Pick<BroadcastState, "ptz" | "cameraReady" | "cameraControlSource" | "source">) {
+  function renderPtzControls(
+    state: Pick<BroadcastState, "ptz" | "cameraReady" | "cameraControlSource" | "source">,
+  ) {
     coordinatedRecall = state.ptz.coordinatedRecall === true;
     preview.setCoordinatedRecall(coordinatedRecall);
     const ready =
