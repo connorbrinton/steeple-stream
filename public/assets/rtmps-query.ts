@@ -47,6 +47,7 @@ export function createRtmpsQuery(
   let unsubscribe: (() => void) | undefined;
   let generation = 0;
   let writing = false;
+  let resetForm = true;
   const stop = () => {
     generation++;
     unsubscribe?.();
@@ -57,7 +58,7 @@ export function createRtmpsQuery(
 
   function watch(publish: (state: RtmpsState | null, resetForm: boolean) => void) {
     if (unsubscribe || lifetime.aborted) return;
-    let resetForm = true;
+    resetForm = true;
     const observer = new QueryObserver(client, {
       ...options,
       refetchInterval: 5000,
@@ -78,12 +79,8 @@ export function createRtmpsQuery(
         resetForm = false;
       }
     });
-    resetAfterWrite = () => {
-      resetForm = true;
-    };
   }
 
-  let resetAfterWrite = () => {};
   async function invalidate() {
     await client.cancelQueries({ queryKey });
     await client.invalidateQueries({ queryKey, refetchType: "none" });
@@ -105,7 +102,7 @@ export function createRtmpsQuery(
       if (current !== generation || lifetime.aborted) return;
       await invalidate();
       if (current !== generation || lifetime.aborted) return;
-      resetAfterWrite();
+      resetForm = true;
     } finally {
       client.getMutationCache().remove(mutation);
       writing = false;
