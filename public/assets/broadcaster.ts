@@ -13,6 +13,11 @@ import {
 import { installFrameShot } from "./frame-shot.js";
 import { installManualCamera } from "./manual-camera.js";
 import { createRtmpsQuery } from "./rtmps-query.js";
+import {
+  createBroadcastStateQueries,
+  type BroadcastState,
+  type ControlPreset,
+} from "./broadcast-state-query.js";
 
 function isUnitSelection(
   value: unknown,
@@ -30,7 +35,7 @@ export function mountBroadcaster(
     setCoordinatedRecall(enabled: boolean): void;
   },
   publishPresets: (snapshot: {
-    presets: any[];
+    presets: ControlPreset[];
     cameraReady: boolean;
     pendingId: string | null;
     recentId: string | null;
@@ -104,7 +109,6 @@ export function mountBroadcaster(
   let sessionReady = false;
   let sessionPending = false;
   let connectionGeneration = 0;
-  let refreshing = false;
   let signInPending = false;
   const presetStorageKey = `steeple:camera-presets:${location.pathname}`;
   let presetSignature = "";
@@ -112,7 +116,7 @@ export function mountBroadcaster(
   let pendingSmoothRecall: { operationId: string; finish(error: string | null): void } | null =
     null;
   let currentPresetId: string | null = null;
-  let presets: any[] = [];
+  let presets: ControlPreset[] = [];
   let cameraReady = false;
   let pendingId: string | null = null;
   let recentId: string | null = null;
@@ -196,41 +200,23 @@ export function mountBroadcaster(
     return true;
   }
 
-  async function refresh() {
-    if (refreshing || signal.aborted) return;
-    refreshing = true;
-    const generation = connectionGeneration;
-    try {
-      const response = await fetch("/api/state", {
-        cache: "no-store",
-        redirect: "manual",
-        signal: requestSignal(6000),
-      });
-      if (generation !== connectionGeneration || redirectIfSignedOut(response)) return;
-      if (!response.ok) throw new Error(`Could not refresh camera state: ${response.status}`);
-      const state = await response.json();
-      if (signal.aborted || generation !== connectionGeneration) return;
-      renderState(state);
+  const stateQueries = createBroadcastStateQueries(signal, {
+    state: (state) => {
+      if (sessionReady) renderState(state);
+    },
+    health: (health) => {
+      if (sessionReady) preview.updateHealth(health.ingest);
+    },
+    response: (response) => {
+      if (redirectIfSignedOut(response)) throw new Error("Authentication required");
+    },
+  });
 
-      // A slow health/preview endpoint must not delay camera controls.
-      void fetch("/api/health", { cache: "no-store", signal: requestSignal(6000) })
-        .then((result) => {
-          if (!result.ok) throw new Error(`Health request failed: ${result.status}`);
-          return result.json();
-        })
-        .then((healthState) => {
-          if (signal.aborted || generation !== connectionGeneration) return;
-          preview.updateHealth(healthState.ingest);
-        })
-        .catch(console.error);
-    } finally {
-      refreshing = false;
-      if (generation !== connectionGeneration && sessionReady && !signal.aborted)
-        void refresh().catch(console.error);
-    }
+  async function refresh() {
+    await stateQueries.refresh();
   }
 
-  function renderState(state) {
+  function renderState(state: BroadcastState) {
     if (signal.aborted) return;
     const controlSource = JSON.stringify(state.cameraControlSource || state.source);
     if (manualSourceSignature && controlSource !== manualSourceSignature)
@@ -275,7 +261,9 @@ export function mountBroadcaster(
   }
 
   let coordinatedRecall = false;
-  function renderPtzControls(state) {
+  function renderPtzControls(
+    state: Pick<BroadcastState, "ptz" | "cameraReady" | "cameraControlSource" | "source">,
+  ) {
     coordinatedRecall = state.ptz.coordinatedRecall === true;
     preview.setCoordinatedRecall(coordinatedRecall);
     const ready =
@@ -410,7 +398,7 @@ export function mountBroadcaster(
       sessionReady = true;
       document.documentElement.dataset.controlSessionReady = "true";
       if (recovering) {
-        void refresh().catch(console.error);
+        stateQueries.start();
         watchRtmps();
       }
       if (eventStream && eventStream.readyState !== EventSource.CLOSED) return;
@@ -457,7 +445,7 @@ export function mountBroadcaster(
       events.addEventListener(
         "state",
         (event) => {
-          if (sessionReady) renderState(JSON.parse(event.data));
+          if (sessionReady) stateQueries.stateEvent(JSON.parse(event.data));
         },
         { signal },
       );
@@ -465,8 +453,7 @@ export function mountBroadcaster(
         "health",
         (event) => {
           if (!sessionReady) return;
-          const healthState = JSON.parse(event.data);
-          preview.updateHealth(healthState.ingest);
+          stateQueries.healthEvent(JSON.parse(event.data));
         },
         { signal },
       );
@@ -490,6 +477,7 @@ export function mountBroadcaster(
     if (sessionReady) window.dispatchEvent(new Event("camera-connection-lost"));
     csrfToken = "";
     sessionReady = false;
+    stateQueries.stop();
     rtmpsQuery.cancel();
     delete document.documentElement.dataset.controlSessionReady;
     updateBroadcast({ status: "Disconnected · retrying", statusVisible: true });
@@ -639,9 +627,6 @@ export function mountBroadcaster(
   repeat(() => {
     if (!sessionReady) void connect();
   }, 8000);
-  repeat(() => {
-    if (sessionReady) void refresh().catch(console.error);
-  }, 30000);
 
   return {
     recallPreset,
@@ -655,6 +640,7 @@ export function mountBroadcaster(
     dispose() {
       if (signal.aborted) return;
       signalController.abort();
+      stateQueries.stop();
       rtmpsQuery.cancel();
       unsubscribeConnection();
       eventStream?.close();
