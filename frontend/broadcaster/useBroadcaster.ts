@@ -2,7 +2,12 @@ import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { checkForApplicationUpdate, clientCommit, getUpdateAvailable, refreshApplication } from "../../public/assets/application-updates.ts";
+import {
+  checkForApplicationUpdate,
+  clientCommit,
+  getUpdateAvailable,
+  refreshApplication,
+} from "../../public/assets/application-updates.ts";
 import { connection } from "../../public/assets/connection.ts";
 import { createBroadcasterSession } from "../../public/assets/broadcaster-session.ts";
 import { createCommandClient } from "../../public/assets/api-client.ts";
@@ -15,15 +20,25 @@ import {
 import { installFrameShot } from "../../public/assets/frame-shot.ts";
 import { installManualCamera } from "../../public/assets/manual-camera.ts";
 import { createRtmpsQuery } from "../../public/assets/rtmps-query.ts";
-import { createBroadcastStateQueries, type BroadcastState } from "../../public/assets/broadcast-state-query.ts";
+import {
+  createBroadcastStateQueries,
+  type BroadcastState,
+} from "../../public/assets/broadcast-state-query.ts";
 
 import { installPreviewScrollFallback } from "../../public/assets/preview-scroll.ts";
 import type { CameraPreviewController } from "./CameraPreview.tsx";
 
-function createBroadcastStore() { return createStore(initialBroadcastControls); }
+function createBroadcastStore() {
+  return createStore(initialBroadcastControls);
+}
 
 /** Compose one mounted preview's services; the hook owns their lifetime. */
-function mountServices(root: ParentNode, preview: CameraPreviewController, broadcastStore: ReturnType<typeof createBroadcastStore>, presetModel: ReturnType<typeof createPresetStore>) {
+function mountServices(
+  root: ParentNode,
+  preview: CameraPreviewController,
+  broadcastStore: ReturnType<typeof createBroadcastStore>,
+  presetModel: ReturnType<typeof createPresetStore>,
+) {
   const signalController = new AbortController();
   const { signal } = signalController;
   const adminPreview = root.querySelector<HTMLElement>("#admin-preview")!;
@@ -187,7 +202,6 @@ function mountServices(root: ParentNode, preview: CameraPreviewController, broad
       recallResult: presetRecall.result,
     },
   });
-
 
   presetRecall.restore();
   const disposeManual = installManualCamera(() => session.csrfToken());

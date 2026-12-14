@@ -1,5 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { cacheDiagnostics, clientCommit, shortCommit, workerCommit } from "../../public/assets/application-updates.ts";
+import {
+  cacheDiagnostics,
+  clientCommit,
+  shortCommit,
+  workerCommit,
+} from "../../public/assets/application-updates.ts";
 
 const fields = [
   ["Loaded UI commit", "diag-ui-commit"],
@@ -48,9 +53,10 @@ export function BroadcasterDiagnostics() {
       ...initial,
       "diag-online": navigator.onLine ? "Online (browser signal)" : "Offline",
     });
-    const registration = "serviceWorker" in navigator
-      ? await navigator.serviceWorker.getRegistration().catch(() => undefined)
-      : undefined;
+    const registration =
+      "serviceWorker" in navigator
+        ? await navigator.serviceWorker.getRegistration().catch(() => undefined)
+        : undefined;
     if (signal.aborted) return;
     setValues((previous) => ({
       ...previous,
@@ -66,7 +72,12 @@ export function BroadcasterDiagnostics() {
       }).then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const payload: unknown = await response.json();
-        if (typeof payload !== "object" || payload === null || !("commit" in payload) || typeof payload.commit !== "string")
+        if (
+          typeof payload !== "object" ||
+          payload === null ||
+          !("commit" in payload) ||
+          typeof payload.commit !== "string"
+        )
           throw new Error("Unexpected response");
         return payload.commit;
       }),
@@ -75,12 +86,22 @@ export function BroadcasterDiagnostics() {
       cacheDiagnostics(),
     ]);
     if (signal.aborted) return;
-    const ids = ["diag-server-commit", "diag-worker-commit", "diag-waiting-commit", "diag-cache"] as const;
+    const ids = [
+      "diag-server-commit",
+      "diag-worker-commit",
+      "diag-waiting-commit",
+      "diag-cache",
+    ] as const;
     setValues((previous) => {
       const next = { ...previous };
       ids.forEach((id, index) => {
         const result = results[index]!;
-        next[id] = result.status === "fulfilled" ? result.value : index === 0 ? "Unreachable / older server" : "Unavailable";
+        next[id] =
+          result.status === "fulfilled"
+            ? result.value
+            : index === 0
+              ? "Unreachable / older server"
+              : "Unavailable";
       });
       return next;
     });
@@ -89,7 +110,9 @@ export function BroadcasterDiagnostics() {
   async function copy() {
     setCopyStatus("");
     try {
-      await navigator.clipboard.writeText(fields.map(([label, id]) => `${label}: ${values[id]}`).join("\n"));
+      await navigator.clipboard.writeText(
+        fields.map(([label, id]) => `${label}: ${values[id]}`).join("\n"),
+      );
       if (alive.current) setCopyStatus("Diagnostics copied");
     } catch (error) {
       if (!alive.current) return;
@@ -101,14 +124,25 @@ export function BroadcasterDiagnostics() {
   return (
     <>
       <footer className="broadcaster-footer">
-        <button className="diagnostics-link" id="diagnostics-open" type="button" aria-haspopup="dialog" onClick={() => {
-          dialog.current?.showModal();
-          void recheck();
-        }}>
+        <button
+          className="diagnostics-link"
+          id="diagnostics-open"
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => {
+            dialog.current?.showModal();
+            void recheck();
+          }}
+        >
           Build <code id="app-revision">{shortCommit(clientCommit)}</code> · Diagnostics
         </button>
       </footer>
-      <dialog ref={dialog} className="diagnostics-dialog" id="diagnostics-dialog" aria-labelledby="diagnostics-title">
+      <dialog
+        ref={dialog}
+        className="diagnostics-dialog"
+        id="diagnostics-dialog"
+        aria-labelledby="diagnostics-title"
+      >
         <h2 id="diagnostics-title">Broadcaster diagnostics</h2>
         <p>Versions and offline-cache status for this device. No login details are included.</p>
         <dl className="diagnostics-grid">
@@ -117,16 +151,44 @@ export function BroadcasterDiagnostics() {
           ))}
         </dl>
         <div className="diagnostics-actions">
-          <button className="button" id="diagnostics-recheck" type="button" onClick={() => void recheck()}>Recheck</button>
-          <button className="button" id="diagnostics-copy" type="button" onClick={() => void copy()}>Copy diagnostics</button>
-          <button className="button primary" id="diagnostics-close" type="button" onClick={() => dialog.current?.close()}>Close</button>
+          <button
+            className="button"
+            id="diagnostics-recheck"
+            type="button"
+            onClick={() => void recheck()}
+          >
+            Recheck
+          </button>
+          <button
+            className="button"
+            id="diagnostics-copy"
+            type="button"
+            onClick={() => void copy()}
+          >
+            Copy diagnostics
+          </button>
+          <button
+            className="button primary"
+            id="diagnostics-close"
+            type="button"
+            onClick={() => dialog.current?.close()}
+          >
+            Close
+          </button>
         </div>
-        <p id="diagnostics-copy-status" className="meta" role="status" hidden={!copyStatus}>{copyStatus}</p>
+        <p id="diagnostics-copy-status" className="meta" role="status" hidden={!copyStatus}>
+          {copyStatus}
+        </p>
       </dialog>
     </>
   );
 }
 
 function DiagnosticField({ label, id, value }: { label: string; id: Field; value: string }) {
-  return <><dt>{label}</dt><dd id={id}>{value}</dd></>;
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd id={id}>{value}</dd>
+    </>
+  );
 }

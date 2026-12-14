@@ -60,29 +60,29 @@ function BroadcasterShell() {
 function FrameShotDialog() {
   return (
     <dialog id="frame-shot-dialog" aria-labelledby="frame-shot-title">
-        <h2 id="frame-shot-title">Reframe Shot</h2>
-        <p className="meta">
-          Drag to aim. Pinch or scroll to zoom. The grid marks areas outside the starting view.
-        </p>
-        <div
-          className="frame-shot-stage"
-          tabIndex={0}
-          aria-label="Shot preview. Use arrow keys to aim and plus or minus to zoom."
-        >
-          <canvas className="frame-shot-panorama" aria-hidden="true" hidden></canvas>
-          <canvas className="frame-shot-grid" aria-hidden="true" hidden></canvas>
-          <canvas className="frame-shot-image" aria-hidden="true" hidden></canvas>
-          <p className="frame-shot-toast" role="status"></p>
-        </div>
-        <div className="frame-shot-actions">
-          <button className="button" id="frame-shot-cancel" type="button">
-            Cancel
-          </button>
-          <button className="button primary" id="frame-shot-confirm" type="button" disabled>
-            Move Camera
-          </button>
-        </div>
-      </dialog>
+      <h2 id="frame-shot-title">Reframe Shot</h2>
+      <p className="meta">
+        Drag to aim. Pinch or scroll to zoom. The grid marks areas outside the starting view.
+      </p>
+      <div
+        className="frame-shot-stage"
+        tabIndex={0}
+        aria-label="Shot preview. Use arrow keys to aim and plus or minus to zoom."
+      >
+        <canvas className="frame-shot-panorama" aria-hidden="true" hidden></canvas>
+        <canvas className="frame-shot-grid" aria-hidden="true" hidden></canvas>
+        <canvas className="frame-shot-image" aria-hidden="true" hidden></canvas>
+        <p className="frame-shot-toast" role="status"></p>
+      </div>
+      <div className="frame-shot-actions">
+        <button className="button" id="frame-shot-cancel" type="button">
+          Cancel
+        </button>
+        <button className="button primary" id="frame-shot-confirm" type="button" disabled>
+          Move Camera
+        </button>
+      </div>
+    </dialog>
   );
 }
 

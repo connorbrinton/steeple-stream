@@ -14,7 +14,8 @@ function harness() {
     lifetime: lifetime.signal,
     csrfToken: () => "test",
     notify: (message) => alerts.push(message),
-    fetch: (url, options) => new Promise((resolve, reject) => requests.push({ url, options, resolve, reject })),
+    fetch: (url, options) =>
+      new Promise((resolve, reject) => requests.push({ url, options, resolve, reject })),
   });
   const service = createPresetRecall({
     lifetime: lifetime.signal,
