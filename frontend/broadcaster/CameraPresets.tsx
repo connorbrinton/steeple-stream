@@ -4,6 +4,7 @@ export interface CameraPreset {
   group?: string;
   ndiPreset?: number;
   position?: unknown;
+  thumbnail?: string;
 }
 
 export interface PresetFeedback {
@@ -68,6 +69,17 @@ export function CameraPresets({
                       clearRecent(snapshot.request);
                   }}
                 >
+                  {preset.thumbnail && (
+                    <img
+                      key={preset.thumbnail}
+                      src={preset.thumbnail}
+                      alt=""
+                      draggable={false}
+                      onError={(event) => {
+                        event.currentTarget.hidden = true;
+                      }}
+                    />
+                  )}
                   {preset.name}
                 </button>
               );

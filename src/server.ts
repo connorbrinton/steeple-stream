@@ -1,3 +1,4 @@
+import { loadPresetReferences } from "./presetReferences.js";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -81,6 +82,22 @@ const manualPtz = new ManualPtz(
 );
 const retargetCamera =
   finiteCameraHost && process.env.STEEPLE_PTZ_RETARGET === "1" ? finiteCameraHost : null;
+const referenceFor = loadPresetReferences(process.env.STEEPLE_PRESET_REFERENCES_FILE);
+async function operatorSummary() {
+  const state = await service.summary();
+  const host = traceHost(state.cameraControlSource || state.source);
+  return {
+    ...state,
+    ptz: {
+      ...state.ptz,
+      presets: state.ptz.presets.map((preset) => {
+        const reference = referenceFor(host, preset);
+        return reference ? { ...preset, thumbnail: reference.url } : preset;
+      }),
+    },
+  };
+}
+
 const framePanoramaFile =
   process.env.STEEPLE_FRAME_PANORAMA_FILE || path.join(config.dataDir, "frame-panorama.png");
 const framingCalibrationFile = process.env.STEEPLE_PTZ_FRAMING_CALIBRATION;
@@ -548,7 +565,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   if (method === "GET" && url.pathname === "/api/state") {
     auth.authorize(req, "operator");
-    sendJson(res, 200, await service.summary());
+    sendJson(res, 200, await operatorSummary());
     return;
   }
 
@@ -560,7 +577,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       connection: "keep-alive",
     });
     const sendState = async () =>
-      res.write(`event: state\ndata: ${JSON.stringify(await service.summary())}\n\n`);
+      res.write(`event: state\ndata: ${JSON.stringify(await operatorSummary())}\n\n`);
     const sendHealth = async (options: HealthOptions) =>
       res.write(`event: health\ndata: ${JSON.stringify(await healthSummary(options))}\n\n`);
     const stateListener = () => sendState().catch(() => {});
@@ -884,6 +901,22 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/admin/camera/capture-all/cancel") {
     auth.authorize(req, "administrator", { csrfRequired: true });
     sendJson(res, 200, presetCaptureBatch.cancel());
+    return;
+  }
+
+  if (method === "GET" && url.pathname.startsWith("/api/ptz/reference/")) {
+    auth.authorize(req, "operator");
+    const state = await store.read();
+    const host = traceHost(cameraControlSourceFor(state));
+    const reference = state.ptz.presets
+      .map((preset) => referenceFor(host, preset))
+      .find((entry) => entry?.url === url.pathname);
+    if (!reference) {
+      sendJson(res, 404, { error: "Unknown preset reference" });
+      return;
+    }
+    res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, no-store" });
+    res.end(reference.thumbnail);
     return;
   }
 

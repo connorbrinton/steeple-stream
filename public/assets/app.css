@@ -1104,6 +1104,25 @@ video {
   overflow-wrap: anywhere;
 }
 
+.ptz-groups .button:has(img:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: clamp(92px, 24vw, 124px);
+  padding: 3px 3px 6px;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.ptz-groups .button img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #171717;
+  border-radius: 5px;
+  pointer-events: none;
+}
+
 .ptz-groups .preset-pending {
   border-color: var(--accent);
   background: var(--quiet);
