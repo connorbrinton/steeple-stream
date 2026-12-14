@@ -196,21 +196,27 @@ export class ReferenceCapture {
         check();
         const pose = p.position!;
         this.message = "Capturing " + p.name + "…";
+        const target = { ...pose, pan: pose.pan + offset };
         if (automatic) {
-          const target = { ...pose, pan: pose.pan + offset };
           if (!camera.covers(target)) fail("Target outside calibrated range.");
           restore = original;
           await camera.move(target);
           check();
-          if (!near(target, await camera.read())) fail("Camera missed the requested position.");
         }
         await this.pause();
-        const captured = await camera.read(),
-          focus = await camera.focus();
-        await this.pause();
-        check();
-        if (!near(captured, await camera.read()) || Math.abs(focus - (await camera.focus())) > 32)
-          fail("Camera or focus still moving.");
+        const captured = await camera.read();
+        if (automatic && !near(target, captured)) fail("Camera missed the requested position.");
+        if (!automatic && !near(original, captured)) fail("Camera moved before capture.");
+        let focus = await camera.focus();
+        for (let attempt = 0; ; attempt++) {
+          await this.pause();
+          check();
+          if (!near(captured, await camera.read())) fail("Camera still moving.");
+          const next = await camera.focus();
+          if (Math.abs(focus - next) <= 32) break;
+          if (attempt >= 7) fail("Autofocus did not settle.");
+          focus = next;
+        }
         const photo = await camera.photo();
         if (!near(captured, await camera.read()) || Math.abs(focus - (await camera.focus())) > 32)
           fail("Camera or focus changed during capture.");

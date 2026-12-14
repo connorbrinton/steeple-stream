@@ -935,6 +935,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (url.pathname === "/api/admin/camera/references" && (method === "GET" || method === "POST")) {
     auth.authorize(req, "administrator", { csrfRequired: method === "POST" });
     res.setHeader("cache-control", "private, no-store");
+    const body = method === "POST" ? await parseJson(req) : null;
     const state = await store.read();
     if (
       !references ||
@@ -970,8 +971,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       res.end(Buffer.from(image, "base64"));
       return;
     }
-    if (method === "POST") {
-      const body = await parseJson(req);
+    if (body) {
       if (body.action === "cancel") references.cancel();
       else if (
         (body.action === "approve" || body.action === "reject") &&

@@ -44,7 +44,7 @@ export function referencePanel(
       data.offset === null
         ? "For automatic capture, confirm two agreeing shots within an hour. Keep learned tilt and zoom when composing anchors."
         : "Estimated pan correction: " + data.offset + " units";
-    panel.querySelector("a")!.hidden = !data.backup;
+    panel.querySelector<HTMLAnchorElement>("a[download]")!.hidden = !data.backup;
     for (const button of panel.querySelectorAll<HTMLButtonElement>("button[data-action]")) {
       const action = button.dataset.action;
       button.hidden = action === "cancel" ? !data.active : data.active;
