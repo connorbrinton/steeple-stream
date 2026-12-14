@@ -44,3 +44,26 @@ need validation on more lighting conditions and views before enabling motion.
 For chronological replay add a numeric hour field to every observation and pass
 `--variance-per-hour` in squared pan units per hour. The resulting correction is
 a candidate for the next command, never a request to move the current shot.
+
+## Passive measurements
+
+Enable `STEEPLE_PASSIVE_CALIBRATION=1` with PTZ tracing, framing calibration,
+and a reference library. The Nix package includes the Python worker, OpenCV and
+FFmpeg. The worker reads the local MediaMTX WebRTC RTSP feed only when the
+camera and the selected NDI preview match. It samples after two seconds of
+stable preset observations, again after a change to a different reference
+preset, and about once a minute during a hold. Movement invalidates pending work.
+
+The application stores 90 days of numeric diagnostics in
+`visual-calibration.sqlite` in its data directory. Query recent results with
+
+```sql
+SELECT datetime(time/1000, 'unixepoch'), preset, status, details
+FROM observations ORDER BY time DESC LIMIT 30;
+```
+
+The epoch identifies the reference library and optics together. A new epoch
+starts a fresh estimate. The initial process variance of one squared pan unit
+per hour and the four-standard-deviation innovation gate are experimental.
+Inspect raw corrections and outliers alongside the estimate. A persistent
+step can remain outside the gate. The estimate never drives camera commands.

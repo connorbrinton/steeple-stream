@@ -62,6 +62,10 @@ export class PtzTrace {
     if (host) this.schedule(0);
   }
 
+  lastActivity(host: string) {
+    return this.cameras.get(host)?.lastActivity;
+  }
+
   stablePosition(host: string): PtzPosition | null {
     const state = this.cameras.get(host);
     return state?.position && state.stable >= 2 && now() - state.lastRead < 1600
