@@ -9,7 +9,8 @@ export function createPresetRecall(options: {
   lifetime: AbortSignal;
   recall: (command: RecallCommand) => Promise<unknown>;
   refresh: () => Promise<void>;
-  publish: (snapshot: PresetSnapshot) => void;
+  publish?: (snapshot: PresetSnapshot) => void;
+  model?: ReturnType<typeof createPresetStore>;
   coordinated: (enabled: boolean) => void;
   notify: (message: string) => void;
   storage: Pick<Storage, "getItem" | "setItem">;
@@ -18,8 +19,8 @@ export function createPresetRecall(options: {
 }) {
   const { lifetime, storage, storageKey } = options;
   const send = options.fetch ?? fetch;
-  const model = createPresetStore();
-  const unsubscribe = model.store.subscribe(options.publish);
+  const model = options.model ?? createPresetStore();
+  const unsubscribe = options.publish ? model.store.subscribe(options.publish) : undefined;
   let coordinatedRecall = false;
   let pending: { operationId: string; finish(error: string | null): void } | null = null;
 
@@ -53,7 +54,7 @@ export function createPresetRecall(options: {
 
   function restore() {
     if (lifetime.aborted) return;
-    options.publish(model.store.getState());
+    options.publish?.(model.store.getState());
     try {
       const snapshot = JSON.parse(storage.getItem(storageKey) || "null");
       if (!snapshot || !Array.isArray(snapshot.presets)) return;
@@ -135,7 +136,7 @@ export function createPresetRecall(options: {
       if (pending?.operationId === operationId) pending.finish(error);
     },
     dispose() {
-      unsubscribe();
+      unsubscribe?.();
       pending?.finish(null);
     },
   };

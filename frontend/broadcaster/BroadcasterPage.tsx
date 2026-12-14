@@ -8,6 +8,7 @@ import {
 import { BroadcastControls, BroadcastStatus, UnitSelection } from "./BroadcastControls.tsx";
 import { CameraPreview } from "./CameraPreview.tsx";
 import { CameraPresets } from "./CameraPresets.tsx";
+import { BroadcasterDiagnostics } from "./BroadcasterDiagnostics.tsx";
 import { useBroadcaster } from "./useBroadcaster.ts";
 
 export function BroadcasterPage() {
@@ -48,90 +49,40 @@ function BroadcasterShell() {
           </div>
         </section>
       </main>
-      <LegacyDialogs />
+      {!refreshing && <BroadcasterDiagnostics />}
+      <FrameShotDialog />
       <UnitSelection units={broadcast.units} actions={actions} />
     </div>
   );
 }
 
-// The remaining imperative camera framing and diagnostic adapters own these
-// stable DOM nodes. React owns their structure, not their transient contents.
-function LegacyDialogs() {
+// The frame-shot adapter owns the transient canvas contents.
+function FrameShotDialog() {
   return (
-    <>
-      <footer className="broadcaster-footer">
-        <button
-          className="diagnostics-link"
-          id="diagnostics-open"
-          type="button"
-          aria-haspopup="dialog"
-        >
-          Build <code id="app-revision">…</code> · Diagnostics
-        </button>
-      </footer>
-      <dialog id="frame-shot-dialog" aria-labelledby="frame-shot-title">
-        <h2 id="frame-shot-title">Reframe Shot</h2>
-        <p className="meta">
-          Drag to aim. Pinch or scroll to zoom. The grid marks areas outside the starting view.
-        </p>
-        <div
-          className="frame-shot-stage"
-          tabIndex={0}
-          aria-label="Shot preview. Use arrow keys to aim and plus or minus to zoom."
-        >
-          <canvas className="frame-shot-panorama" aria-hidden="true" hidden></canvas>
-          <canvas className="frame-shot-grid" aria-hidden="true" hidden></canvas>
-          <canvas className="frame-shot-image" aria-hidden="true" hidden></canvas>
-          <p className="frame-shot-toast" role="status"></p>
-        </div>
-        <div className="frame-shot-actions">
-          <button className="button" id="frame-shot-cancel" type="button">
-            Cancel
-          </button>
-          <button className="button primary" id="frame-shot-confirm" type="button" disabled>
-            Move Camera
-          </button>
-        </div>
-      </dialog>
-      <dialog
-        className="diagnostics-dialog"
-        id="diagnostics-dialog"
-        aria-labelledby="diagnostics-title"
+    <dialog id="frame-shot-dialog" aria-labelledby="frame-shot-title">
+      <h2 id="frame-shot-title">Reframe Shot</h2>
+      <p className="meta">
+        Drag to aim. Pinch or scroll to zoom. The grid marks areas outside the starting view.
+      </p>
+      <div
+        className="frame-shot-stage"
+        tabIndex={0}
+        aria-label="Shot preview. Use arrow keys to aim and plus or minus to zoom."
       >
-        <h2 id="diagnostics-title">Broadcaster diagnostics</h2>
-        <p>Versions and offline-cache status for this device. No login details are included.</p>
-        <dl className="diagnostics-grid">
-          <dt>Loaded UI commit</dt>
-          <dd id="diag-ui-commit">—</dd>
-          <dt>Live server commit</dt>
-          <dd id="diag-server-commit">Checking…</dd>
-          <dt>Browser network signal</dt>
-          <dd id="diag-online">—</dd>
-          <dt>Service worker registration</dt>
-          <dd id="diag-registration">Checking…</dd>
-          <dt>Service worker controlling page</dt>
-          <dd id="diag-controller">—</dd>
-          <dt>Active service worker commit</dt>
-          <dd id="diag-worker-commit">—</dd>
-          <dt>Waiting update commit</dt>
-          <dd id="diag-waiting-commit">—</dd>
-          <dt>Offline control cache</dt>
-          <dd id="diag-cache">Checking…</dd>
-        </dl>
-        <div className="diagnostics-actions">
-          <button className="button" id="diagnostics-recheck" type="button">
-            Recheck
-          </button>
-          <button className="button" id="diagnostics-copy" type="button">
-            Copy diagnostics
-          </button>
-          <button className="button primary" id="diagnostics-close" type="button">
-            Close
-          </button>
-        </div>
-        <p id="diagnostics-copy-status" className="meta" role="status" hidden></p>
-      </dialog>
-    </>
+        <canvas className="frame-shot-panorama" aria-hidden="true" hidden></canvas>
+        <canvas className="frame-shot-grid" aria-hidden="true" hidden></canvas>
+        <canvas className="frame-shot-image" aria-hidden="true" hidden></canvas>
+        <p className="frame-shot-toast" role="status"></p>
+      </div>
+      <div className="frame-shot-actions">
+        <button className="button" id="frame-shot-cancel" type="button">
+          Cancel
+        </button>
+        <button className="button primary" id="frame-shot-confirm" type="button" disabled>
+          Move Camera
+        </button>
+      </div>
+    </dialog>
   );
 }
 
