@@ -1,3 +1,4 @@
+import { PassiveCalibration } from "./passiveCalibration.js";
 import { loadPresetReferences } from "./presetReferences.js";
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -402,6 +403,51 @@ async function pollCurrentCameraPreset() {
       Math.abs(target.zoom - zoom) <= rl500PresetMatchTolerance.zoom,
   );
   return matches.length === 1 ? matches[0]!.id : null;
+}
+if (
+  process.env.STEEPLE_PASSIVE_CALIBRATION === "1" &&
+  process.env.STEEPLE_PRESET_REFERENCES_FILE &&
+  ptzTrace.enabled &&
+  framingCalibration
+) {
+  const url = config.ingest.webrtcRtspUrl;
+  if (/^rtsp:\/\/(127\.0\.0\.1|localhost):\d+\/[a-zA-Z0-9_-]+$/.test(url)) {
+    const calibration = new PassiveCalibration(
+      path.join(config.dataDir, "visual-calibration.sqlite"),
+      url,
+    );
+    const candidate = async () => {
+      const state = await store.read();
+      const host = traceHost(cameraControlSourceFor(state));
+      if (
+        !host ||
+        state.source.type !== "ndi" ||
+        traceHost(state.source) !== host ||
+        presetRecallsRunning ||
+        presetCaptureBatch.active ||
+        probeRunning ||
+        state.broadcast.mode !== "chapel"
+      )
+        return null;
+      const pose = ptzTrace.stablePosition(host);
+      const activity = ptzTrace.lastActivity(host);
+      const preset = state.ptz.presets.find((p) => p.id === currentCameraPreset);
+      if (
+        !pose ||
+        activity === undefined ||
+        !preset?.position ||
+        !sameFramingPose(pose, preset.position) ||
+        !referenceFor(host, preset)
+      )
+        return null;
+      return { host, id: preset.id, number: preset.ndiPreset, pose, activity };
+    };
+    setInterval(() => {
+      void calibration
+        .poll(candidate)
+        .catch(() => console.warn("Passive calibration sample failed"));
+    }, 2000).unref();
+  }
 }
 let lastProbeAt = 0;
 

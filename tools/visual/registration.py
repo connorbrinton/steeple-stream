@@ -64,7 +64,7 @@ def register(reference, frame, pose, calibration):
 
 
 class PanBias:
-    """Replay-only scalar random-walk Kalman filter. One instance per camera/epoch."""
+    """Measurement-only scalar random-walk Kalman filter. One instance per camera/epoch."""
 
     def __init__(self, variance_per_hour):
         if not math.isfinite(variance_per_hour) or variance_per_hour < 0:

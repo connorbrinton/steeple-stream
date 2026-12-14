@@ -9,9 +9,12 @@
       forAllSystems = nixpkgs.lib.genAttrs systems;
       pythonGst = pkgs: pkgs.python3.withPackages (pythonPackages: [
         pythonPackages.pygobject3
+        pythonPackages.opencv4
+        pythonPackages.numpy
       ]);
       mediaPackages = pkgs: [
         pkgs.mediamtx
+        pkgs.ffmpeg-headless
         pkgs.gst_all_1.gstreamer
         pkgs.gst_all_1.gst-plugins-base
         pkgs.gst_all_1.gst-plugins-good
@@ -71,6 +74,8 @@
             installPhase = ''
               runHook preInstall
               mkdir -p $out/share/steeple-stream $out/bin
+              mkdir -p $out/share/steeple-stream/tools/visual
+              cp tools/visual/{registration,observe}.py $out/share/steeple-stream/tools/visual/
               cp -R package.json src public node_modules $out/share/steeple-stream/
               makeWrapper ${pkgs.nodejs_22}/bin/node $out/bin/steeple-stream \
                 --add-flags "$out/share/steeple-stream/src/server.js" \
