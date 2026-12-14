@@ -3,9 +3,12 @@ import fs from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-const source = (
-  await fs.readFile(new URL("../.test-build/admin.js", import.meta.url), "utf8")
-).replace("export function mountCameraAdmin", "function mountCameraAdmin");
+const panelSource = (
+  await fs.readFile(new URL("../.test-build/referencePanel.js", import.meta.url), "utf8")
+).replace("export function referencePanel", "function referencePanel");
+const source = (await fs.readFile(new URL("../.test-build/admin.js", import.meta.url), "utf8"))
+  .replace(/^import .*referencePanel.*$/m, panelSource)
+  .replace("export function mountCameraAdmin", "function mountCameraAdmin");
 
 function harness() {
   const elements = new Map();
@@ -23,6 +26,7 @@ function harness() {
   }
   const root = {
     querySelector(id) {
+      if (id === "#references") return null;
       if (!elements.has(id)) elements.set(id, new Element());
       return elements.get(id);
     },

@@ -3,13 +3,14 @@ import { isIP } from "node:net";
 import type { VideoSource } from "./domain.js";
 
 type Protocol = "sony-visca-ip" | "raw-visca-udp";
-type Inquiry = "version" | "panTilt" | "zoom";
+type Inquiry = "version" | "panTilt" | "zoom" | "focus";
 type Position = { pan: number; tilt: number; zoom: number };
 
 const commands: Record<Inquiry, Buffer> = {
   version: Buffer.from([0x81, 0x09, 0x00, 0x02, 0xff]),
   panTilt: Buffer.from([0x81, 0x09, 0x06, 0x12, 0xff]),
   zoom: Buffer.from([0x81, 0x09, 0x04, 0x47, 0xff]),
+  focus: Buffer.from([0x81, 0x09, 0x04, 0x48, 0xff]),
 };
 
 export interface CameraProbeReport {
@@ -256,4 +257,10 @@ export async function readViscaPositionSample(
     sampledAt: { pan: pt.sampledAt, tilt: pt.sampledAt, zoom: zoom.sampledAt },
     uncertaintyMs: { pan: pt.ms / 2, tilt: pt.ms / 2, zoom: zoom.ms / 2 },
   };
+}
+
+export async function readFocus(host: string, port: number) {
+  const reply = await inquire(host, port, "raw-visca-udp", "focus", 1, 650);
+  if (!reply) throw Error("No focus feedback");
+  return decodeZoom(reply.body);
 }

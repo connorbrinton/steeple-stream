@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
@@ -29,6 +30,22 @@ export class PassiveCalibration {
     private sample = measure,
   ) {}
 
+  history() {
+    const db = this.db ?? requireHistory(this.file);
+    if (!db) return [];
+    try {
+      return db
+        .prepare("SELECT * FROM observations ORDER BY time DESC LIMIT 100")
+        .all()
+        .map((row) => ({
+          time: Number(row.time),
+          preset: String(row.preset),
+          ...(JSON.parse(String(row.details)) as Observation & { correction?: number }),
+        }));
+    } finally {
+      if (!this.db) db.close();
+    }
+  }
   async poll(read: () => Promise<Candidate | null>, now = Date.now()) {
     if (this.running) return;
     this.running = true;
@@ -77,4 +94,9 @@ export class PassiveCalibration {
       this.running = false;
     }
   }
+}
+
+function requireHistory(file: string) {
+  if (!existsSync(file)) return;
+  return new DatabaseSync(file, { readOnly: true });
 }

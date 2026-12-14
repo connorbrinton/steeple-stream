@@ -432,3 +432,11 @@ node scripts/export-ptz-traces.mjs /path/to/ptz-traces
 
 Add `--velocity` to export episodes containing enough timestamped NDI
 SDK commands and position readings for the velocity benchmark.
+
+### Preset reference photography
+
+Open **Preset References** on the camera administration page. Use an empty, illuminated room outside broadcasts. Select the same NDI camera for control and preview. Compose a learned shot from the broadcaster page, choose its name in administration, and use **Capture Reference**. Inspect the proposed photo at full size before approving it. Approval updates the thumbnail and passive registration image. Neither firmware presets nor learned coordinates change.
+
+**Capture Missing References** moves the camera. It requires two distinct approved anchors with recent pan offsets agreeing within five camera units. Use passive observations or manually compose two shots within an hour while keeping learned tilt and zoom. Automatically proposed shots never serve as anchors. The sweep applies only the estimated pan offset, checks focus and position, and attempts to return to the starting shot even on cancellation. Review each proposed image independently. A stable focus reading does not guarantee correct focus.
+
+The first startup with calibrated tracking seeds the private data directory from STEEPLE_PRESET_REFERENCES_FILE. Subsequent starts use references-<camera>.json and a separate pending file. Set STEEPLE_REFERENCE_AGE to the age executable and STEEPLE_REFERENCE_RECIPIENT to a public recipient for administrator downloads of approved images. Keep backups off the appliance. To restore, stop the service, decrypt the backup into the matching camera file with service ownership and mode 0600, then restart. Do not commit decrypted images.
