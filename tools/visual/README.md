@@ -8,9 +8,17 @@ room. A preset without an approved image retains its text control.
 Example manifest
 
 ```json
-{"host":"192.168.1.10","references":[
-  {"id":"pulpit","number":18,"pose":{"pan":-1060,"tilt":-70,"zoom":13696},"path":"pulpit.jpg"}
-]}
+{
+  "host": "192.168.1.10",
+  "references": [
+    {
+      "id": "pulpit",
+      "number": 18,
+      "pose": { "pan": -1060, "tilt": -70, "zoom": 13696 },
+      "path": "pulpit.jpg"
+    }
+  ]
+}
 ```
 
 Run from tools/visual with a private output directory. Building refuses to
