@@ -26,8 +26,9 @@ export function initialPresets(): PresetSnapshot {
   };
 }
 
-export function createPresetStore() {
-  const store = createStore<PresetSnapshot>(initialPresets);
+export function createPresetStore(store = createStore<PresetSnapshot>(initialPresets)) {
+  // A new mounted session starts with a fresh snapshot and request generation.
+  store.setState((previous) => ({ ...initialPresets(), request: previous.request + 1 }), true);
   let signature = "";
   let currentPresetId: string | null = null;
 
