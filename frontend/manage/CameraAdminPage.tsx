@@ -42,6 +42,13 @@ const markup = `
           <p class="meta" id="source-help"></p>
         </div>
 
+        <details class="panel" id="references"><summary>Preset References</summary>
+          <p class="meta">Compose the shot on the broadcaster page, then capture it here. Review each photo before approval. Camera presets stay unchanged.</p>
+          <div class="controls"><select aria-label="Reference preset"></select><button class="button" data-action="capture">Capture Reference</button><button class="button" data-action="sweep">Capture Missing References</button><button class="button" data-action="cancel">Cancel Sweep</button></div>
+          <p role="status"></p><p class="meta" data-offset></p><div data-review></div>
+          <a hidden href="/api/admin/camera/references?backup=1">Download Encrypted Backup</a>
+          <details><summary>Calibration History</summary><div class="meta" data-history></div></details>
+        </details>
         <div class="panel" id="camera-diagnostics">
           <h2>Camera Diagnostics</h2>
           <p class="meta">

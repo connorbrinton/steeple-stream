@@ -1,3 +1,4 @@
+import { referencePanel } from "./referencePanel.ts";
 function formatCameraPosition(position) {
   return position
     ? `pan=${position.pan}, tilt=${position.tilt}, zoom=${position.zoom}`
@@ -801,6 +802,9 @@ export function mountCameraAdmin(root: ParentNode = document) {
     }
     role = principal.role;
     csrfToken = principal.csrfToken;
+    const panel = root.querySelector<HTMLDetailsElement>("#references");
+    if (panel)
+      referencePanel(panel, () => requestJson("/api/admin/camera/references"), post, signal);
     await loadSources();
     if (signal.aborted) return;
     await refresh();

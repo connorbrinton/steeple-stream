@@ -75,7 +75,7 @@
               runHook preInstall
               mkdir -p $out/share/steeple-stream $out/bin
               mkdir -p $out/share/steeple-stream/tools/visual
-              cp tools/visual/{registration,observe}.py $out/share/steeple-stream/tools/visual/
+              cp tools/visual/{registration,observe,capture}.py $out/share/steeple-stream/tools/visual/
               cp -R package.json src public node_modules $out/share/steeple-stream/
               makeWrapper ${pkgs.nodejs_22}/bin/node $out/bin/steeple-stream \
                 --add-flags "$out/share/steeple-stream/src/server.js" \

@@ -1,3 +1,7 @@
+import { ReferenceCapture, capturePhoto } from "./referenceCapture.js";
+import { readFocus } from "./viscaProbe.js";
+import { execFile as runAge } from "node:child_process";
+import { promisify as asyncCommand } from "node:util";
 import { PassiveCalibration } from "./passiveCalibration.js";
 import { loadPresetReferences } from "./presetReferences.js";
 import { readFileSync } from "node:fs";
@@ -83,7 +87,21 @@ const manualPtz = new ManualPtz(
 );
 const retargetCamera =
   finiteCameraHost && process.env.STEEPLE_PTZ_RETARGET === "1" ? finiteCameraHost : null;
-const referenceFor = loadPresetReferences(process.env.STEEPLE_PRESET_REFERENCES_FILE);
+const references =
+  retargetCamera && process.env.STEEPLE_PTZ_FRAMING_CALIBRATION
+    ? new ReferenceCapture(
+        retargetCamera,
+        config.dataDir,
+        process.env.STEEPLE_PRESET_REFERENCES_FILE,
+        process.env.STEEPLE_PTZ_FRAMING_CALIBRATION,
+      )
+    : null;
+if (references) process.env.STEEPLE_PRESET_REFERENCES_FILE = references.file;
+let referenceFor = loadPresetReferences(process.env.STEEPLE_PRESET_REFERENCES_FILE);
+const calibration = new PassiveCalibration(
+  path.join(config.dataDir, "visual-calibration.sqlite"),
+  config.ingest.webrtcRtspUrl,
+);
 async function operatorSummary() {
   const state = await service.summary();
   const host = traceHost(state.cameraControlSource || state.source);
@@ -338,6 +356,7 @@ async function recallOperatorPreset(
     throw Object.assign(new Error("Preset recall was superseded by another camera command"), {
       status: 409,
     });
+  references?.assertInactive();
   presetCaptureBatch.assertInactive();
   const result = await coordinator.recallPreset(
     presetId,
@@ -380,6 +399,7 @@ async function pollCurrentCameraPreset() {
   ptzTrace.watch(host, config.ptz.ndiFeedbackPort);
   if (
     !host ||
+    references?.active ||
     presetCaptureBatch.active ||
     probeRunning ||
     !state.ptz.presets.some(({ position }) => position)
@@ -412,10 +432,6 @@ if (
 ) {
   const url = config.ingest.webrtcRtspUrl;
   if (/^rtsp:\/\/(127\.0\.0\.1|localhost):\d+\/[a-zA-Z0-9_-]+$/.test(url)) {
-    const calibration = new PassiveCalibration(
-      path.join(config.dataDir, "visual-calibration.sqlite"),
-      url,
-    );
     const candidate = async () => {
       const state = await store.read();
       const host = traceHost(cameraControlSourceFor(state));
@@ -424,6 +440,7 @@ if (
         state.source.type !== "ndi" ||
         traceHost(state.source) !== host ||
         presetRecallsRunning ||
+        references?.active ||
         presetCaptureBatch.active ||
         probeRunning ||
         state.broadcast.mode !== "chapel"
@@ -495,6 +512,7 @@ server.listen(config.port, config.host, () => {
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, async () => {
     server.close();
+    references?.cancel(true);
     passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
     await manualPtz.stop();
@@ -768,6 +786,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/broadcast/start") {
     requireCapability("broadcastControls");
     const actor = auth.authorize(req, "operator", { csrfRequired: true });
+    references?.assertInactive();
     presetCaptureBatch.assertInactive();
     const current = await service.summary();
     if (current.broadcast.status === "live") {
@@ -809,6 +828,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "PUT" && url.pathname === "/api/source") {
     const actor = auth.authorize(req, "administrator", { csrfRequired: true });
     const body = await parseJson(req);
+    references?.assertInactive();
     presetCaptureBatch.assertInactive();
     passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
@@ -820,6 +840,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "PUT" && url.pathname === "/api/camera-control-source") {
     const actor = auth.authorize(req, "administrator", { csrfRequired: true });
     const body = await parseJson(req);
+    references?.assertInactive();
     presetCaptureBatch.assertInactive();
     passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
@@ -911,8 +932,105 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
+  if (url.pathname === "/api/admin/camera/references" && (method === "GET" || method === "POST")) {
+    auth.authorize(req, "administrator", { csrfRequired: method === "POST" });
+    res.setHeader("cache-control", "private, no-store");
+    const state = await store.read();
+    if (
+      !references ||
+      !retargetCamera ||
+      !retarget ||
+      !reframeProjection ||
+      traceHost(cameraControlSourceFor(state)) !== retargetCamera
+    ) {
+      sendJson(res, 409, { error: "Select a calibrated NDI camera first." });
+      return;
+    }
+    const presets = state.ptz.presets.filter((p) => p.protocol === "ndi" && p.position);
+    const history = calibration.history();
+    const age = process.env.STEEPLE_REFERENCE_AGE;
+    const recipient = process.env.STEEPLE_REFERENCE_RECIPIENT;
+    if (method === "GET" && url.searchParams.has("backup") && age && recipient) {
+      const { stdout } = await asyncCommand(runAge)(age, ["-r", recipient, references.file], {
+        encoding: "buffer",
+        maxBuffer: 64000000,
+        timeout: 15000,
+      });
+      res.setHeader("Content-Disposition", 'attachment; filename="references.json.age"');
+      res.end(stdout);
+      return;
+    }
+    if (method === "GET" && url.searchParams.has("image")) {
+      const image = references.image(url.searchParams.get("image")!);
+      if (!image) {
+        res.writeHead(404).end();
+        return;
+      }
+      res.setHeader("Content-Type", "image/jpeg");
+      res.end(Buffer.from(image, "base64"));
+      return;
+    }
+    if (method === "POST") {
+      const body = await parseJson(req);
+      if (body.action === "cancel") references.cancel();
+      else if (
+        (body.action === "approve" || body.action === "reject") &&
+        typeof body.token === "string"
+      ) {
+        references.decide(body.token, body.action === "approve", presets);
+        referenceFor = loadPresetReferences(references.file);
+        coordinator.emit("changed");
+      } else if (
+        (body.action === "capture" && typeof body.id === "string") ||
+        (body.action === "sweep" && body.empty === true)
+      ) {
+        presetCaptureBatch.assertInactive();
+        if (
+          state.broadcast.status === "live" ||
+          state.broadcast.mode !== "chapel" ||
+          state.source.type !== "ndi" ||
+          traceHost(state.source) !== retargetCamera ||
+          probeRunning ||
+          presetRecallsRunning
+        )
+          throw Object.assign(new Error("Use the idle camera feed outside a broadcast."), {
+            status: 409,
+          });
+        passivePresetLearning.interrupt();
+        const port = config.ptz.ndiFeedbackPort;
+        void references.start(body.action === "sweep" ? null : String(body.id), presets, history, {
+          read: () => ptzTrace.read(retargetCamera, { port, timeoutMs: 650 }),
+          focus: () => readFocus(retargetCamera, port),
+          photo: () => capturePhoto(config.ingest.webrtcRtspUrl),
+          covers: (pose) => reframeProjection.covers(pose),
+          move: async (target) => {
+            const result = await retarget.recall(target, (current) =>
+              selectReplacement(
+                current,
+                { pan: 0, tilt: 0, zoom: 0 },
+                current,
+                target,
+                undefined,
+                framingProjection,
+              ),
+            );
+            if (result !== "recalled") throw Error("Movement incomplete");
+          },
+        });
+      } else {
+        sendJson(res, 400, { error: "Invalid reference action" });
+        return;
+      }
+    }
+    sendJson(res, 200, {
+      ...references.snapshot(presets, history),
+      backup: Boolean(age && recipient),
+    });
+    return;
+  }
   if (method === "POST" && url.pathname === "/api/admin/camera/probe") {
     auth.authorize(req, "administrator", { csrfRequired: true });
+    references?.assertInactive();
     if (probeRunning || Date.now() - lastProbeAt < 5000)
       throw Object.assign(new Error("Camera probe is already running or was run recently"), {
         status: 429,
@@ -940,6 +1058,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/admin/camera/capture-all") {
     const actor = auth.authorize(req, "administrator", { csrfRequired: true });
     passivePresetLearning.interrupt();
+    references?.assertInactive();
     sendJson(res, 202, await presetCaptureBatch.start(actor));
     return;
   }
@@ -972,6 +1091,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     ((method === "GET" || method === "POST") && url.pathname === "/api/ptz/frame")
   ) {
     auth.authorize(req, "operator", { csrfRequired: method === "POST" });
+    references?.assertInactive();
     presetCaptureBatch.assertInactive();
     const body = method === "POST" ? await parseJson(req) : null;
     const state = await store.read();
@@ -1055,6 +1175,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/ptz/move") {
     const actor = auth.authorize(req, "operator", { csrfRequired: true });
     const body = await parseJson(req);
+    references?.assertInactive();
     presetCaptureBatch.assertInactive();
     const velocity = cameraVelocity(body);
     const session = typeof body.session === "string" ? body.session : "";
@@ -1078,6 +1199,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   if (method === "POST" && url.pathname === "/api/ptz/stop") {
     auth.authorize(req, "operator", { csrfRequired: true });
+    references?.cancel(true);
     presetCaptureBatch.cancel();
     passivePresetLearning.interrupt();
     await ptzController.interruptMotion();
@@ -1108,6 +1230,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/ptz/recall") {
     const actor = auth.authorize(req, "operator", { csrfRequired: true });
     const body = await parseJson(req);
+    references?.assertInactive();
     presetCaptureBatch.assertInactive();
     if (body.mode !== undefined && body.mode !== "native" && body.mode !== "smooth")
       throw Object.assign(new Error("Invalid preset recall mode"), { status: 400 });
@@ -1149,6 +1272,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (method === "POST" && url.pathname === "/api/ptz/capture") {
     const actor = auth.authorize(req, "administrator", { csrfRequired: true });
     const body = await parseJson(req);
+    references?.assertInactive();
     presetCaptureBatch.assertInactive();
     sendJson(res, 200, await coordinator.capturePreset(String(body.presetId || ""), actor));
     return;
