@@ -27,3 +27,7 @@ class ObservationTest(unittest.TestCase):
         self.assertAlmostEqual(result["estimate"], 27.5, delta=.1)
         request["prior"]["epoch"] = "a"
         self.assertEqual(observe(request, library, optics, moved)["status"], "outlier")
+        corrected = dict(request, appliedPan=92, pose=dict(pose, pan=92), prior=None)
+        self.assertAlmostEqual(observe(corrected, library, optics, image)["estimate"], 92, delta=.1)
+        corrected["appliedPan"] = 0
+        self.assertEqual(observe(corrected, library, optics, image)["status"], "wrong-pose")

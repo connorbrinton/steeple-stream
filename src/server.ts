@@ -1,3 +1,4 @@
+import { recallPan, recallDestination, matchesReference } from "./recallCalibration.js";
 import { ReferenceCapture, capturePhoto } from "./referenceCapture.js";
 import { readFocus } from "./viscaProbe.js";
 import { execFile as runAge } from "node:child_process";
@@ -17,12 +18,7 @@ import { IngestManager } from "./ingestManager.js";
 import { RtmpsForwarding } from "./rtmpsForwarding.js";
 import { PtzController } from "./ptzController.js";
 import { rl500PresetMatchTolerance } from "./smoothPtz.js";
-import {
-  calibratedDestination,
-  moveFinitePtz,
-  openRetargetHardware,
-  verifiedFinitePlan,
-} from "./finitePtz.js";
+import { moveFinitePtz, openRetargetHardware, verifiedFinitePlan } from "./finitePtz.js";
 import { rl500Presets } from "./rl500Schedules.js";
 import { FramingProjection, type FramingCalibration } from "./framingPath.js";
 import { selectReplacement } from "./retargetModel.js";
@@ -124,8 +120,18 @@ const framingCalibration: FramingCalibration | undefined =
   retargetCamera && framingCalibrationFile
     ? JSON.parse(readFileSync(framingCalibrationFile, "utf8"))
     : undefined;
+// Freeze the measured offset for this deployment. Observations never trigger moves.
+const panBias =
+  retargetCamera && framingCalibration?.reframePanRange
+    ? recallPan(process.env.STEEPLE_PTZ_PAN_BIAS)
+    : 0;
+if (panBias) console.info("Preset recall pan correction", panBias);
+const range = framingCalibration?.panRange;
 const framingProjection = framingCalibration
-  ? new FramingProjection(framingCalibration)
+  ? new FramingProjection({
+      ...framingCalibration,
+      panRange: range && [range[0] + panBias, range[1] + panBias],
+    })
   : undefined;
 
 const reframeCalibration = framingCalibration && {
@@ -174,19 +180,21 @@ const retarget = retargetCamera
       },
       (start, target) => {
         const preset = rl500Presets.find((entry) => entry.position === target);
-        const verified =
-          preset &&
-          verifiedFinitePlan(
-            {
-              id: preset.id,
-              name: preset.id,
-              group: "",
-              protocol: "ndi",
-              ndiPreset: preset.number,
-              position: target,
-            },
-            start,
-          );
+        // Corrected recalls can start at an uncorrected native preset or a manual shot.
+        const verified = panBias
+          ? reframeProjection?.covers(start) && reframeProjection.covers(target)
+          : preset &&
+            verifiedFinitePlan(
+              {
+                id: preset.id,
+                name: preset.id,
+                group: "",
+                protocol: "ndi",
+                ndiPreset: preset.number,
+                position: target,
+              },
+              start,
+            );
         return verified
           ? selectReplacement(
               start,
@@ -208,7 +216,7 @@ const ptzController = new PtzController({
     ? {
         recall: (preset, source) => {
           const target =
-            traceHost(source) === retargetCamera ? calibratedDestination(preset) : null;
+            traceHost(source) === retargetCamera ? recallDestination(preset, panBias) : null;
           if (!target || !retargetCamera) return null;
           ptzTrace.command(retargetCamera, [
             "retarget-request",
@@ -217,7 +225,14 @@ const ptzController = new PtzController({
             target.tilt,
             target.zoom,
           ]);
-          return retarget.recall(target);
+          return retarget.recall(target).then((result) => {
+            if (!result && panBias)
+              throw Object.assign(
+                new Error("Unable to confirm a safe corrected recall. Check the camera preview."),
+                { status: 409 },
+              );
+            return result;
+          });
         },
         interrupt: () => retarget.interrupt(),
       }
@@ -415,13 +430,16 @@ async function pollCurrentCameraPreset() {
   }
   if (!position) return null;
   const { pan, tilt, zoom } = position;
-  const matches = state.ptz.presets.filter(
-    ({ position: target }) =>
+  const matches = state.ptz.presets.filter((preset) => {
+    const target =
+      (host === retargetCamera && panBias && recallDestination(preset, panBias)) || preset.position;
+    return (
       target &&
       Math.abs(target.pan - pan) <= rl500PresetMatchTolerance.pan &&
       Math.abs(target.tilt - tilt) <= rl500PresetMatchTolerance.tilt &&
-      Math.abs(target.zoom - zoom) <= rl500PresetMatchTolerance.zoom,
-  );
+      Math.abs(target.zoom - zoom) <= rl500PresetMatchTolerance.zoom
+    );
+  });
   return matches.length === 1 ? matches[0]!.id : null;
 }
 if (
@@ -453,11 +471,18 @@ if (
         !pose ||
         activity === undefined ||
         !preset?.position ||
-        !sameFramingPose(pose, preset.position) ||
+        !matchesReference(pose, preset.position, host === retargetCamera ? panBias : 0) ||
         !referenceFor(host, preset)
       )
         return null;
-      return { host, id: preset.id, number: preset.ndiPreset, pose, activity };
+      return {
+        host,
+        id: preset.id,
+        number: preset.ndiPreset,
+        pose,
+        activity,
+        appliedPan: host === retargetCamera ? panBias : 0,
+      };
     };
     setInterval(() => {
       void calibration

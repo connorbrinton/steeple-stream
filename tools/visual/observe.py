@@ -20,7 +20,8 @@ def observe(request, library, optics, frame):
         return {"status": "wrong-camera"}
     target = entry["pose"]
     pose = request["pose"]
-    if any(abs(target[key] - pose[key]) > limit
+    expected = dict(target, pan=target["pan"] + request.get("appliedPan", 0))
+    if any(abs(expected[key] - pose[key]) > limit
            for key, limit in (("pan", 4), ("tilt", 4), ("zoom", 32))):
         return {"status": "wrong-pose"}
     if frame is None:
